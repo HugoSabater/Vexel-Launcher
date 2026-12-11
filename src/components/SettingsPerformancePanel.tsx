@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import {
   AlertTriangle,
   Box,
@@ -8,6 +9,7 @@ import {
   Coffee,
   Copy,
   Download,
+  ExternalLink,
   FolderOpen,
   Gamepad2,
   Gauge,
@@ -45,6 +47,7 @@ import type {
   Profile,
   ReoptimizeResult,
   SaveGlobalGameOptionsPayload,
+  ServerSkinCommandResult,
   StorageBreakdown,
 } from "../types/launcher";
 
@@ -250,6 +253,13 @@ export function SettingsPerformancePanel({
   const [copiedCmd, setCopiedCmd] = useState(false);
   const [uploadingSkin, setUploadingSkin] = useState(false);
   const [skinError, setSkinError] = useState<string | null>(null);
+  const [generatingSkinCmd, setGeneratingSkinCmd] = useState(false);
+  const [skinCmdNotice, setSkinCmdNotice] = useState<{
+    kind: "success" | "error";
+    text: string;
+    command?: string;
+    showManualFallback?: boolean;
+  } | null>(null);
   const [confirmReoptimize, setConfirmReoptimize] = useState(false);
   const [reoptimizing, setReoptimizing] = useState(false);
   const [reoptimizeNotice, setReoptimizeNotice] = useState<{
@@ -1868,6 +1878,89 @@ export function SettingsPerformancePanel({
                       ? "Guardando skin..."
                       : "Subir skin personalizada (.png)"}
                   </button>
+
+                  <button
+                    type="button"
+                    disabled={generatingSkinCmd || !skinDataUrl}
+                    onClick={() => {
+                      setGeneratingSkinCmd(true);
+                      setSkinCmdNotice(null);
+                      void invoke<ServerSkinCommandResult>(
+                        "generate_server_skin_command",
+                      )
+                        .then(async (res) => {
+                          try {
+                            await navigator.clipboard.writeText(res.command);
+                          } catch {
+                            // Clipboard might be unavailable; command is still displayed selectable
+                          }
+                          setSkinCmdNotice({
+                            kind: "success",
+                            text: res.from_cache
+                              ? "¡Comando copiado al instante! Entra al servidor, abre el chat y pulsa Ctrl+V."
+                              : "¡Skin subida y comando copiado! Entra al servidor, abre el chat y pulsa Ctrl+V.",
+                            command: res.command,
+                          });
+                        })
+                        .catch((err) => {
+                          setSkinCmdNotice({
+                            kind: "error",
+                            text: formatFriendlyError(err),
+                            showManualFallback: true,
+                          });
+                        })
+                        .finally(() => setGeneratingSkinCmd(false));
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#121722] hover:bg-[#171D2B] border border-white/[0.08] disabled:opacity-45 py-2 text-xs font-medium text-slate-200 transition-colors"
+                  >
+                    <Copy className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                    {generatingSkinCmd
+                      ? "Generando enlace de skin..."
+                      : "Copiar comando /skin para servidores (SkinsRestorer)"}
+                  </button>
+
+                  {skinCmdNotice && (
+                    <div
+                      className={`rounded-lg border px-3 py-2.5 text-xs space-y-2 ${
+                        skinCmdNotice.kind === "success"
+                          ? "bg-emerald-950/35 border-emerald-500/30 text-emerald-200"
+                          : "bg-amber-950/35 border-amber-500/30 text-amber-200"
+                      }`}
+                    >
+                      <p>{skinCmdNotice.text}</p>
+                      {skinCmdNotice.command && (
+                        <div className="rounded bg-[#07090D] border border-white/[0.06] px-2.5 py-1.5 font-mono text-[11px] text-slate-200 break-all selectable-text">
+                          {skinCmdNotice.command}
+                        </div>
+                      )}
+                      {skinCmdNotice.showManualFallback && (
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void invoke("open_external_url", {
+                                url: "https://skinsrestorer.net/upload",
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-md bg-white/[0.07] hover:bg-white/[0.12] px-2.5 py-1 text-[11px] font-medium text-white transition-colors"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            Abrir skinsrestorer.net/upload
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void invoke("reveal_custom_skin_in_explorer")
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-md bg-white/[0.07] hover:bg-white/[0.12] px-2.5 py-1 text-[11px] font-medium text-slate-200 transition-colors"
+                          >
+                            <FolderOpen className="h-3 w-3" />
+                            Mostrar archivo PNG
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </section>

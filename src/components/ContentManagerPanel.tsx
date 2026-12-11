@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   AlertTriangle,
+  ArrowRightLeft,
   Check,
   Compass,
   Cpu,
   Download,
+  ExternalLink,
   FileArchive,
   FolderPlus,
   Globe2,
   Info,
+  Link2,
   Package,
   RefreshCw,
   Rocket,
@@ -19,13 +23,18 @@ import {
   Sun,
   Trash2,
   Upload,
+  Wrench,
   X,
 } from "lucide-react";
 import { formatFriendlyError } from "../utils/errors";
 import type {
   ContentItem,
   ContentKind,
+  CrossInstanceImportResult,
+  CrossInstanceImportSelection,
+  CrossInstanceItem,
   LaunchProgressEvent,
+  ModrinthProjectDetails,
   ModrinthSearchResult,
   ModrinthSort,
   OptimizationStackInfo,
@@ -40,7 +49,8 @@ type DiscoveryChip =
   | "qol"
   | "world"
   | "resource_pack"
-  | "shader";
+  | "shader"
+  | "other_instances";
 type LocalSort = "name" | "size" | "enabled";
 
 interface StatusNotice {
@@ -50,6 +60,7 @@ interface StatusNotice {
 
 interface ContentManagerPanelProps {
   profile: Profile;
+  allProfiles: Profile[];
   onUpdateProfile: (updated: Profile) => Promise<boolean>;
   onListContent: (
     profileId: string,
@@ -225,6 +236,7 @@ function ContentThumb({
 
 export function ContentManagerPanel({
   profile,
+  allProfiles,
   onUpdateProfile,
   onListContent,
   onGetOptimizationStack,
@@ -277,6 +289,35 @@ export function ContentManagerPanel({
   const [statusNotice, setStatusNotice] = useState<StatusNotice | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [adaptingPackFile, setAdaptingPackFile] = useState<string | null>(null);
+  const [depConfirm, setDepConfirm] = useState<{
+    action: "disable" | "delete";
+    item: ContentItem;
+    kind: ContentKind;
+  } | null>(null);
+
+  const [detailModal, setDetailModal] = useState<{
+    slug: string;
+    title: string;
+    loading: boolean;
+    data: ModrinthProjectDetails | null;
+    error: string | null;
+  } | null>(null);
+  const detailCacheRef = useRef<Map<string, ModrinthProjectDetails>>(new Map());
+
+  const otherProfiles = useMemo(
+    () => allProfiles.filter((p) => p.id !== profile.id),
+    [allProfiles, profile.id],
+  );
+  const [crossModalOpen, setCrossModalOpen] = useState(false);
+  const [crossSourceId, setCrossSourceId] = useState<string>("");
+  const [crossItems, setCrossItems] = useState<CrossInstanceItem[]>([]);
+  const [crossLoading, setCrossLoading] = useState(false);
+  const [crossSelected, setCrossSelected] = useState<Record<string, boolean>>(
+    {},
+  );
+  const [crossImporting, setCrossImporting] = useState(false);
 
   const activeTabRef = useRef<ContentTab>(activeTab);
   activeTabRef.current = activeTab;
@@ -351,6 +392,20 @@ export function ContentManagerPanel({
       const reqId = ++feedReqRef.current;
       setLoadingFeed(true);
       try {
+        if (discoveryChip === "other_instances") {
+          const items = await invoke<ModrinthSearchResult[]>(
+            "get_other_instances_recommendations",
+            {
+              profileId: profile.id,
+              kind: profile.loader === "vanilla" ? "resource_pack" : "mod",
+            },
+          );
+          if (reqId !== feedReqRef.current) return;
+          setDynamicFeed(items);
+          setFeedOffset(0);
+          setFeedHasMore(false);
+          return;
+        }
         const items = await onGetDynamicRecommendations(
           profile.id,
           discoveryChip,
@@ -385,7 +440,190 @@ export function ContentManagerPanel({
         }
       }
     },
-    [discoveryChip, discoveryKind, onGetDynamicRecommendations, profile.id],
+    [
+      discoveryChip,
+      discoveryKind,
+      onGetDynamicRecommendations,
+      profile.id,
+      profile.loader,
+    ],
+  );
+
+  const openProjectDetail = useCallback(
+    async (slug: string, title: string) => {
+      const cached = detailCacheRef.current.get(slug);
+      if (cached) {
+        setDetailModal({
+          slug,
+          title: cached.title,
+          loading: false,
+          data: cached,
+          error: null,
+        });
+        return;
+      }
+      setDetailModal({ slug, title, loading: true, data: null, error: null });
+      try {
+        const data = await invoke<ModrinthProjectDetails>(
+          "get_modrinth_project_details",
+          { slugOrId: slug },
+        );
+        detailCacheRef.current.set(slug, data);
+        setDetailModal({
+          slug,
+          title: data.title,
+          loading: false,
+          data,
+          error: null,
+        });
+      } catch (err) {
+        setDetailModal({
+          slug,
+          title,
+          loading: false,
+          data: null,
+          error: formatFriendlyError(
+            err,
+            "No se pudo cargar la descripción completa desde Modrinth.",
+          ),
+        });
+      }
+    },
+    [],
+  );
+
+  const loadCrossInstancePreview = useCallback(
+    async (sourceId: string) => {
+      if (!sourceId) return;
+      setCrossLoading(true);
+      setCrossItems([]);
+      setCrossSelected({});
+      try {
+        const items = await invoke<CrossInstanceItem[]>(
+          "preview_cross_instance_content",
+          {
+            sourceProfileId: sourceId,
+            targetProfileId: profile.id,
+          },
+        );
+        setCrossItems(items);
+        const initialSel: Record<string, boolean> = {};
+        for (const it of items) {
+          if (!it.already_installed) {
+            initialSel[`${it.kind}:${it.file_name}`] = true;
+          }
+        }
+        setCrossSelected(initialSel);
+      } catch (err) {
+        setStatusNotice({
+          kind: "error",
+          text: formatFriendlyError(
+            err,
+            "No se pudo leer el contenido de la instancia seleccionada.",
+          ),
+        });
+      } finally {
+        setCrossLoading(false);
+      }
+    },
+    [profile.id],
+  );
+
+  const openCrossInstanceModal = useCallback(() => {
+    const first = otherProfiles[0]?.id ?? "";
+    setCrossSourceId(first);
+    setCrossModalOpen(true);
+    if (first) {
+      void loadCrossInstancePreview(first);
+    }
+  }, [loadCrossInstancePreview, otherProfiles]);
+
+  const handleConfirmCrossImport = useCallback(async () => {
+    if (!crossSourceId) return;
+    const selections: CrossInstanceImportSelection[] = crossItems
+      .filter((it) => crossSelected[`${it.kind}:${it.file_name}`])
+      .map((it) => ({ kind: it.kind, file_name: it.file_name }));
+    if (selections.length === 0) return;
+
+    setCrossImporting(true);
+    setBusySlug("cross-import");
+    try {
+      const ch = new Channel<LaunchProgressEvent>();
+      ch.onmessage = (ev) => setProgress(ev);
+      const res = await invoke<CrossInstanceImportResult>(
+        "import_from_instance",
+        {
+          sourceProfileId: crossSourceId,
+          targetProfileId: profile.id,
+          selections,
+          onProgress: ch,
+        },
+      );
+      const parts: string[] = [];
+      if (res.installed.length > 0) {
+        parts.push(
+          `${res.installed.length} descargados para MC ${profile.mc_version}`,
+        );
+      }
+      if (res.copied_local.length > 0) {
+        parts.push(`${res.copied_local.length} copiados localmente`);
+      }
+      if (res.incompatible.length > 0) {
+        parts.push(
+          `${res.incompatible.length} aún no disponibles (${res.incompatible.slice(0, 3).join(", ")}${res.incompatible.length > 3 ? "..." : ""})`,
+        );
+      }
+      setStatusNotice({
+        kind: res.incompatible.length > 0 && res.installed.length === 0 && res.copied_local.length === 0 ? "info" : "success",
+        text:
+          parts.length > 0
+            ? `Importación completada: ${parts.join(" · ")}.`
+            : "No había elementos nuevos que importar.",
+      });
+      setCrossModalOpen(false);
+      await refreshLocal();
+    } catch (err) {
+      setStatusNotice({
+        kind: "error",
+        text: formatFriendlyError(err, "No se pudo completar la importación."),
+      });
+    } finally {
+      setCrossImporting(false);
+      setBusySlug(null);
+      setProgress(null);
+    }
+  }, [
+    crossItems,
+    crossSelected,
+    crossSourceId,
+    profile.id,
+    profile.mc_version,
+    refreshLocal,
+  ]);
+
+  const handleAdaptPack = useCallback(
+    async (item: ContentItem) => {
+      setAdaptingPackFile(item.file_name);
+      try {
+        const bakName = await invoke<string>("adapt_profile_resource_pack", {
+          profileId: profile.id,
+          fileName: item.file_name,
+        });
+        setStatusNotice({
+          kind: "success",
+          text: `"${item.display_name}" adaptado a Minecraft ${profile.mc_version} (respaldo guardado: ${bakName}).`,
+        });
+        await refreshLocal();
+      } catch (err) {
+        setStatusNotice({
+          kind: "error",
+          text: formatFriendlyError(err, "No se pudo adaptar el formato del pack."),
+        });
+      } finally {
+        setAdaptingPackFile(null);
+      }
+    },
+    [profile.id, profile.mc_version, refreshLocal],
   );
 
   useEffect(() => {
@@ -916,6 +1154,18 @@ export function ContentManagerPanel({
               </button>
             </div>
 
+            {otherProfiles.length > 0 && (
+              <button
+                type="button"
+                onClick={openCrossInstanceModal}
+                className="h-8 px-3 rounded-lg bg-[#121722] hover:bg-[#171D2B] border border-white/[0.07] inline-flex items-center gap-1.5 text-xs font-medium text-slate-200 transition-colors"
+                title="Traer mods, resource packs o shaders de otra instancia con resolución automática de versión"
+              >
+                <ArrowRightLeft className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                Traer de otra instancia
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
@@ -1326,6 +1576,14 @@ export function ContentManagerPanel({
                       { id: "world", label: "Mundo y Aventura" },
                       { id: "resource_pack", label: "Resource Packs" },
                       { id: "shader", label: "Shaders" },
+                      ...(otherProfiles.length > 0
+                        ? [
+                            {
+                              id: "other_instances" as DiscoveryChip,
+                              label: "De tus otras instancias",
+                            },
+                          ]
+                        : []),
                     ] as { id: DiscoveryChip; label: string }[]
                   ).map((chip) => (
                     <button
@@ -1380,6 +1638,46 @@ export function ContentManagerPanel({
                 )}
               </div>
 
+              {/* Smart Fullbright / Gamma hint on Fabric/NeoForge */}
+              {searchResults !== null &&
+                profile.loader !== "vanilla" &&
+                /(fullbright|gamma|brillo)/i.test(searchQuery) &&
+                !hasInstalledSlug(installedMods, "gamma-utils") && (
+                  <div className="rounded-xl bg-[var(--accent-soft)] border border-[var(--accent-border)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-white">
+                        ¿Buscas Fullbright en {profile.loader === "fabric" ? "Fabric" : profile.loader === "neo_forge" ? "NeoForge" : "Forge"}?
+                      </p>
+                      <p className="text-[11px] text-slate-300 mt-0.5">
+                        Los Resource Packs de Fullbright de OptiFine no funcionan con Sodium. Usa el mod cliente <strong className="text-white">Gamma Utils</strong>.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busySlug !== null}
+                      onClick={() =>
+                        void handleInstallSingle({
+                          slug: "gamma-utils",
+                          title: "Gamma Utils",
+                          description: "Fullbright configurable con tecla",
+                          icon_url: null,
+                          downloads: 0,
+                          categories: [],
+                          compatible: true,
+                          compatibility_note: null,
+                          installed: false,
+                          kind: "mod",
+                        })
+                      }
+                      className="shrink-0 btn-accent rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-45"
+                    >
+                      {busySlug === "gamma-utils"
+                        ? "Instalando..."
+                        : "Instalar Gamma Utils"}
+                    </button>
+                  </div>
+                )}
+
               {loadingFeed && displayList.length === 0 && !searchResults ? (
                 <div className="rounded-xl forge-panel p-6 text-center text-xs text-slate-400">
                   Buscando...
@@ -1422,25 +1720,34 @@ export function ContentManagerPanel({
 
                             <div className="min-w-0 space-y-0.5">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-[13px] font-semibold text-white truncate">
+                                <span className="text-[13px] font-semibold text-white truncate selectable-text">
                                   {item.title}
                                 </span>
                                 <span className="shrink-0 text-[10px] font-mono text-slate-500">
                                   {formatDownloads(item.downloads)} descargas
                                 </span>
                               </div>
-                              <p className="text-xs text-slate-400 line-clamp-1">
+                              <p className="text-xs text-slate-400 line-clamp-2 selectable-text">
                                 {item.description}
                               </p>
-                              <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void openProjectDetail(item.slug, item.title)
+                                  }
+                                  className="text-[11px] font-medium text-[var(--accent-primary)] hover:underline"
+                                >
+                                  Ver más
+                                </button>
                                 {!item.compatible && item.compatibility_note && (
-                                  <span className="inline-flex items-center gap-1 rounded bg-[#F59E0B]/12 px-1.5 py-0.5 text-[10px] font-mono text-[#F59E0B]">
+                                  <span className="inline-flex items-center gap-1 rounded bg-[#F59E0B]/12 px-1.5 py-0.5 text-[10px] font-mono text-[#F59E0B] selectable-text">
                                     <AlertTriangle className="h-2.5 w-2.5" />
                                     {item.compatibility_note}
                                   </span>
                                 )}
                                 {item.performance_warning && (
-                                  <span className="inline-flex items-center gap-1 rounded bg-[#F59E0B]/10 px-1.5 py-0.5 text-[10px] text-[#F59E0B]">
+                                  <span className="inline-flex items-center gap-1 rounded bg-[#F59E0B]/10 px-1.5 py-0.5 text-[10px] text-[#F59E0B] selectable-text">
                                     <AlertTriangle className="h-2.5 w-2.5" />
                                     {item.performance_warning}
                                   </span>
@@ -1504,6 +1811,54 @@ export function ContentManagerPanel({
           activeTab === "resource_packs" ||
           activeTab === "shaders") && (
           <div className="space-y-3.5">
+            {/* Shaders synergy banner when Iris/Oculus is missing */}
+            {activeTab === "shaders" &&
+              shaderPacks.length > 0 &&
+              profile.loader !== "vanilla" &&
+              !hasInstalledSlug(
+                installedMods,
+                profile.loader === "forge" ? "oculus" : "iris",
+              ) && (
+                <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <Sun className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-amber-200">
+                        Te falta el motor de shaders ({profile.loader === "forge" ? "Oculus" : "Iris Shaders"})
+                      </p>
+                      <p className="text-[11px] text-amber-200/80 mt-0.5">
+                        Tienes shaders descargados, pero Minecraft no podrá activarlos hasta instalar {profile.loader === "forge" ? "Oculus" : "Iris Shaders"}.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busySlug !== null}
+                    onClick={() => {
+                      const slug = profile.loader === "forge" ? "oculus" : "iris";
+                      const title = profile.loader === "forge" ? "Oculus" : "Iris Shaders";
+                      void handleInstallSingle({
+                        slug,
+                        title,
+                        description: "Motor de shaders moderno",
+                        icon_url: null,
+                        downloads: 0,
+                        categories: [],
+                        compatible: true,
+                        compatibility_note: null,
+                        installed: false,
+                        kind: "mod",
+                      });
+                    }}
+                    className="shrink-0 btn-accent rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-45"
+                  >
+                    {busySlug === "iris" || busySlug === "oculus"
+                      ? "Instalando..."
+                      : `Instalar ${profile.loader === "forge" ? "Oculus" : "Iris Shaders"}`}
+                  </button>
+                </div>
+              )}
+
             {/* Local Search & Sort Controls */}
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative flex-1 min-w-[200px]">
@@ -1576,21 +1931,27 @@ export function ContentManagerPanel({
               ) : (
                 filteredLocalItems.map((item) => {
                   const isConfirming = confirmDeleteFile === item.file_name;
+                  const reqBy = item.required_by ?? [];
+                  const isAdapting = adaptingPackFile === item.file_name;
+                  const showGammaSuggestion =
+                    Boolean(item.optifine_warning?.includes("Gamma Utils")) &&
+                    profile.loader !== "vanilla" &&
+                    !hasInstalledSlug(installedMods, "gamma-utils");
                   return (
                     <div
                       key={item.file_name}
                       className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-white/[0.025] transition-colors"
                     >
-                      <div className="min-w-0 pr-2 flex items-center gap-3">
+                      <div className="min-w-0 pr-2 flex items-start gap-3">
                         <ContentThumb
                           iconUrl={item.icon_url}
                           alt={item.display_name}
                           kind={currentLocalKind}
                         />
-                        <div className="min-w-0">
+                        <div className="min-w-0 space-y-0.5">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span
-                              className={`text-[13px] font-medium truncate ${
+                              className={`text-[13px] font-medium truncate selectable-text ${
                                 item.enabled
                                   ? "text-slate-100"
                                   : "text-slate-500 line-through"
@@ -1599,23 +1960,93 @@ export function ContentManagerPanel({
                               {item.display_name}
                             </span>
                             {item.version && (
-                              <span className="shrink-0 rounded bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-mono text-slate-400">
+                              <span className="shrink-0 rounded bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-mono text-slate-400 selectable-text">
                                 v{item.version}
                               </span>
                             )}
                             {item.metadata_warning && (
                               <span
                                 title={item.metadata_warning}
-                                className="shrink-0 inline-flex items-center gap-1 rounded bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[10px] font-medium text-amber-300 cursor-help"
+                                className="shrink-0 inline-flex items-center gap-1 rounded bg-rose-500/15 border border-rose-500/30 px-1.5 py-0.5 text-[10px] font-medium text-rose-300 cursor-help"
                               >
                                 <AlertTriangle className="h-2.5 w-2.5" />
                                 Archivo dañado
                               </span>
                             )}
+                            {item.optifine_warning && (
+                              <span
+                                title={item.optifine_warning}
+                                className="shrink-0 inline-flex items-center gap-1 rounded bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[10px] font-medium text-amber-300 cursor-help"
+                              >
+                                <AlertTriangle className="h-2.5 w-2.5" />
+                                Requiere OptiFine
+                              </span>
+                            )}
+                            {item.pack_compat_warning && (
+                              <span
+                                title={item.pack_compat_warning}
+                                className="shrink-0 inline-flex items-center gap-1 rounded bg-white/[0.05] border border-white/[0.09] px-1.5 py-0.5 text-[10px] font-mono text-slate-300"
+                              >
+                                {item.pack_compat_warning}
+                              </span>
+                            )}
                           </div>
-                          <div className="mt-0.5 text-[11px] font-mono text-slate-500 truncate">
-                            {item.file_name} · {formatSize(item.size_bytes)}
-                            {item.mod_id ? ` · ${item.mod_id}` : ""}
+                          {item.description && (
+                            <p className="text-[11px] text-slate-400 line-clamp-2 selectable-text">
+                              {item.description}
+                            </p>
+                          )}
+                          {reqBy.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                              <span className="inline-flex items-center gap-1 rounded bg-[var(--accent-soft)] border border-[var(--accent-border)] px-1.5 py-0.5 text-[10px] text-[var(--accent-primary)] selectable-text">
+                                <Link2 className="h-2.5 w-2.5 shrink-0" />
+                                Requerido por: {reqBy.join(", ")}
+                              </span>
+                            </div>
+                          )}
+                          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                            <span className="text-[11px] font-mono text-slate-500 truncate selectable-text">
+                              {item.file_name} · {formatSize(item.size_bytes)}
+                              {item.mod_id ? ` · ${item.mod_id}` : ""}
+                            </span>
+                            {item.pack_can_adapt && (
+                              <button
+                                type="button"
+                                disabled={isAdapting}
+                                onClick={() => void handleAdaptPack(item)}
+                                className="inline-flex items-center gap-1 rounded bg-white/[0.06] hover:bg-white/[0.11] disabled:opacity-45 px-2 py-0.5 text-[10px] font-medium text-[var(--accent-primary)] transition-colors"
+                                title="Actualiza pack.mcmeta (creando copia .bak) para quitar el aviso rojo dentro de Minecraft"
+                              >
+                                <Wrench className="h-2.5 w-2.5" />
+                                {isAdapting
+                                  ? "Adaptando..."
+                                  : `Adaptar a MC ${profile.mc_version}`}
+                              </button>
+                            )}
+                            {showGammaSuggestion && (
+                              <button
+                                type="button"
+                                disabled={busySlug !== null}
+                                onClick={() =>
+                                  void handleInstallSingle({
+                                    slug: "gamma-utils",
+                                    title: "Gamma Utils",
+                                    description: "Fullbright para Fabric/NeoForge",
+                                    icon_url: null,
+                                    downloads: 0,
+                                    categories: [],
+                                    compatible: true,
+                                    compatibility_note: null,
+                                    installed: false,
+                                    kind: "mod",
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 rounded bg-amber-500/15 hover:bg-amber-500/25 px-2 py-0.5 text-[10px] font-medium text-amber-200 transition-colors"
+                              >
+                                <Download className="h-2.5 w-2.5" />
+                                Instalar Gamma Utils
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1643,7 +2074,17 @@ export function ContentManagerPanel({
                         ) : (
                           <button
                             type="button"
-                            onClick={() => setConfirmDeleteFile(item.file_name)}
+                            onClick={() => {
+                              if (currentLocalKind === "mod" && reqBy.length > 0) {
+                                setDepConfirm({
+                                  action: "delete",
+                                  item,
+                                  kind: currentLocalKind,
+                                });
+                              } else {
+                                setConfirmDeleteFile(item.file_name);
+                              }
+                            }}
                             title="Eliminar archivo"
                             className="p-1.5 rounded-md text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
                           >
@@ -1655,9 +2096,21 @@ export function ContentManagerPanel({
                           type="button"
                           role="switch"
                           aria-checked={item.enabled}
-                          onClick={() =>
-                            void handleToggle(item, currentLocalKind)
-                          }
+                          onClick={() => {
+                            if (
+                              currentLocalKind === "mod" &&
+                              item.enabled &&
+                              reqBy.length > 0
+                            ) {
+                              setDepConfirm({
+                                action: "disable",
+                                item,
+                                kind: currentLocalKind,
+                              });
+                            } else {
+                              void handleToggle(item, currentLocalKind);
+                            }
+                          }}
                           className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${
                             item.enabled
                               ? "bg-[var(--accent-soft)] border-[var(--accent-border)]"
@@ -1681,6 +2134,317 @@ export function ContentManagerPanel({
           </div>
         )}
       </div>
+
+      {/* Modal: Modrinth Project Details */}
+      {detailModal && (
+        <div
+          onClick={() => setDetailModal(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl max-h-[82vh] flex flex-col rounded-xl forge-card overflow-hidden shadow-2xl"
+          >
+            <div className="px-5 py-3.5 border-b border-white/[0.06] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                {detailModal.data?.icon_url && (
+                  <img
+                    src={detailModal.data.icon_url}
+                    alt={detailModal.title}
+                    className="h-9 w-9 rounded-lg object-cover bg-[#07090D] border border-white/[0.06] shrink-0"
+                  />
+                )}
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold text-white truncate selectable-text">
+                    {detailModal.title}
+                  </h2>
+                  {detailModal.data && (
+                    <p className="text-[11px] font-mono text-slate-400">
+                      {formatDownloads(detailModal.data.downloads)} descargas
+                      {detailModal.data.license
+                        ? ` · ${detailModal.data.license}`
+                        : ""}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailModal(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.06]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-3">
+              {detailModal.loading ? (
+                <p className="text-xs text-slate-400">
+                  Cargando descripción completa desde Modrinth...
+                </p>
+              ) : detailModal.error ? (
+                <p className="text-xs text-rose-300">{detailModal.error}</p>
+              ) : detailModal.data ? (
+                <>
+                  <p className="text-xs text-slate-200 leading-relaxed selectable-text">
+                    {detailModal.data.description}
+                  </p>
+                  {detailModal.data.body && (
+                    <div className="rounded-lg bg-[#07090D] border border-white/[0.06] p-4 text-xs text-slate-300 leading-relaxed whitespace-pre-wrap break-words selectable-text">
+                      {detailModal.data.body}
+                    </div>
+                  )}
+                </>
+              ) : null}
+            </div>
+
+            {detailModal.data && (
+              <div className="px-5 py-3 border-t border-white/[0.06] flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void invoke("open_external_url", {
+                      url: detailModal.data?.project_url,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent-primary)] hover:underline"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Abrir página en Modrinth
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDetailModal(null)}
+                  className="rounded-lg bg-white/[0.06] hover:bg-white/[0.1] px-3.5 py-1.5 text-xs font-medium text-slate-200"
+                >
+                  Cerrar
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Dependency Warning when disabling/deleting required library */}
+      {depConfirm && (
+        <div
+          onClick={() => setDepConfirm(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-xl forge-card p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="h-5 w-5 text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-1.5">
+                <h3 className="text-sm font-semibold text-white">
+                  {depConfirm.action === "delete"
+                    ? `¿Eliminar ${depConfirm.item.display_name}?`
+                    : `¿Desactivar ${depConfirm.item.display_name}?`}
+                </h3>
+                <p className="text-xs text-slate-300 leading-relaxed selectable-text">
+                  Otros mods activos necesitan este archivo para funcionar:{" "}
+                  <strong className="text-amber-200">
+                    {(depConfirm.item.required_by ?? []).join(", ")}
+                  </strong>
+                  . Si continúas, podrían fallar al iniciar Minecraft.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDepConfirm(null)}
+                className="rounded-lg bg-white/[0.06] hover:bg-white/[0.1] px-3.5 py-1.5 text-xs font-medium text-slate-200"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = depConfirm;
+                  setDepConfirm(null);
+                  if (target.action === "delete") {
+                    void handleDelete(target.item, target.kind);
+                  } else {
+                    void handleToggle(target.item, target.kind);
+                  }
+                }}
+                className="rounded-lg bg-amber-600 hover:bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-white"
+              >
+                {depConfirm.action === "delete"
+                  ? "Eliminar de todos modos"
+                  : "Desactivar de todos modos"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Cross-Instance Smart Import */}
+      {crossModalOpen && (
+        <div
+          onClick={() => {
+            if (!crossImporting) setCrossModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl max-h-[82vh] flex flex-col rounded-xl forge-card overflow-hidden shadow-2xl"
+          >
+            <div className="px-5 py-3.5 border-b border-white/[0.06] flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-white">
+                  Traer contenido de otra instancia
+                </h2>
+                <p className="text-[11px] text-slate-400">
+                  Vexel descargará automáticamente la versión compatible con Minecraft {profile.mc_version}.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={crossImporting}
+                onClick={() => setCrossModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.06] disabled:opacity-40"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="px-5 py-3 border-b border-white/[0.05] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-slate-400">Instancia origen:</span>
+                <select
+                  value={crossSourceId}
+                  disabled={crossImporting}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setCrossSourceId(nextId);
+                    void loadCrossInstancePreview(nextId);
+                  }}
+                  className="rounded-lg bg-[#0D1118] border border-white/[0.08] px-3 py-1.5 text-xs text-white focus:border-[var(--accent-primary)] focus:outline-none"
+                >
+                  {otherProfiles.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.mc_version} · {p.loader})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="button"
+                disabled={crossLoading || crossImporting}
+                onClick={() => {
+                  const next: Record<string, boolean> = {};
+                  for (const it of crossItems) {
+                    if (!it.already_installed) {
+                      next[`${it.kind}:${it.file_name}`] = true;
+                    }
+                  }
+                  setCrossSelected(next);
+                }}
+                className="text-xs text-[var(--accent-primary)] hover:underline disabled:opacity-40"
+              >
+                Seleccionar nuevos
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-2">
+              {crossLoading ? (
+                <p className="py-8 text-center text-xs text-slate-400">
+                  Analizando contenido de la instancia...
+                </p>
+              ) : crossItems.length === 0 ? (
+                <p className="py-8 text-center text-xs text-slate-500">
+                  Esta instancia no tiene mods, packs ni shaders instalados.
+                </p>
+              ) : (
+                crossItems.map((it) => {
+                  const key = `${it.kind}:${it.file_name}`;
+                  const checked = Boolean(crossSelected[key]);
+                  return (
+                    <label
+                      key={key}
+                      className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs transition-colors ${
+                        it.already_installed
+                          ? "bg-white/[0.015] border-white/[0.04] opacity-55 cursor-not-allowed"
+                          : checked
+                            ? "bg-[var(--accent-soft)] border-[var(--accent-border)] cursor-pointer"
+                            : "bg-[#0D1118] border-white/[0.06] hover:border-white/[0.12] cursor-pointer"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          disabled={it.already_installed || crossImporting}
+                          checked={checked}
+                          onChange={(e) =>
+                            setCrossSelected((prev) => ({
+                              ...prev,
+                              [key]: e.target.checked,
+                            }))
+                          }
+                          className="accent-[var(--accent-primary)]"
+                        />
+                        <ContentThumb
+                          iconUrl={it.icon_url}
+                          alt={it.display_name}
+                          kind={it.kind}
+                        />
+                        <div className="min-w-0">
+                          <div className="font-medium text-slate-100 truncate">
+                            {it.display_name}
+                          </div>
+                          <div className="text-[10px] font-mono text-slate-500 truncate">
+                            {kindDestinationLabel(it.kind)}
+                            {it.version ? ` · v${it.version}` : ""}
+                          </div>
+                        </div>
+                      </div>
+                      {it.already_installed && (
+                        <span className="shrink-0 rounded bg-white/[0.06] px-2 py-0.5 text-[10px] text-slate-400">
+                          Ya instalado
+                        </span>
+                      )}
+                    </label>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="px-5 py-3 border-t border-white/[0.06] flex items-center justify-between gap-2">
+              <span className="text-xs text-slate-400">
+                {Object.values(crossSelected).filter(Boolean).length} seleccionados
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={crossImporting}
+                  onClick={() => setCrossModalOpen(false)}
+                  className="rounded-lg bg-white/[0.06] hover:bg-white/[0.1] px-3.5 py-1.5 text-xs font-medium text-slate-200 disabled:opacity-40"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    crossImporting ||
+                    Object.values(crossSelected).filter(Boolean).length === 0
+                  }
+                  onClick={() => void handleConfirmCrossImport()}
+                  className="btn-accent rounded-lg px-4 py-1.5 text-xs font-semibold disabled:opacity-45"
+                >
+                  {crossImporting
+                    ? "Importando..."
+                    : `Importar a MC ${profile.mc_version}`}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

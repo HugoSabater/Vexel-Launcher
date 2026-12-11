@@ -74,6 +74,10 @@ pub struct LauncherConfig {
     pub auto_open_console_on_crash: bool,
     #[serde(default = "default_true")]
     pub auto_tune_mod_configs: bool,
+    #[serde(default)]
+    pub cached_skin_sha1: Option<String>,
+    #[serde(default)]
+    pub cached_skin_texture_url: Option<String>,
     pub profiles: Vec<Profile>,
 }
 
@@ -91,6 +95,8 @@ impl LauncherConfig {
             launch_behavior: default_launch_behavior(),
             auto_open_console_on_crash: true,
             auto_tune_mod_configs: true,
+            cached_skin_sha1: None,
+            cached_skin_texture_url: None,
             profiles: vec![
                 Profile {
                     id: "vanilla-1-21-4".to_string(),

@@ -2,6 +2,23 @@
 
 Todos los cambios relevantes de **Vexel Launcher** se documentan en este archivo.
 
+## [1.1.1] — 2026-12-11
+
+### Calidad de Vida, Dependencias y Servidores
+- **Descripciones seleccionables, vista de detalle y trazabilidad de dependencias (`Requerido por: X`):**
+  - Nueva clase `.selectable-text` (`cursor: text`) en títulos, descripciones, versiones, IDs y avisos de contenido.
+  - Modal de detalle de proyecto Modrinth (`GET /v2/project/{slug}`) con sanitización estricta de HTML crudo, caché en memoria y apertura segura de `https://modrinth.com/...`.
+  - Extracción offline de `description` y dependencias obligatorias en `fabric.mod.json` (normalizando el alias `fabric` ↔ `fabric-api`) y `mods.toml` / `neoforge.mods.toml`, cálculo de `required_by` con confirmación preventiva antes de desactivar o eliminar librerías en uso, y resolución de títulos reales de dependencias en Modrinth.
+- **Sincronización inteligente entre instancias y recomendaciones contextuales:**
+  - Modal **"Traer de otra instancia"** que resuelve automáticamente builds compatibles en Modrinth (incluyendo lookup batch por SHA-1 `POST /v2/version_files` para archivos importados a mano) y protege contra `.jar` incompatibles.
+  - Nuevo chip **"De tus otras instancias"** en *Recomendados*, banner de sinergia **Iris Shaders / Oculus** en la pestaña *Shaders* y sugerencia directa de **Gamma Utils** al buscar Fullbright.
+- **Escáner inteligente de Resource Packs y limpieza de `_launcher_skin.zip`:**
+  - Oculta `_launcher_skin.zip` (`.disabled`) del listado visible y actualiza el pack interno a `v4` (`supported_formats` / `max_format` hasta `99` para MC `1.21.11+`).
+  - Limpieza de códigos de formato `§x`, detección de carpetas dependientes de OptiFine (`lightmap`, `cem`, `ctm`, `sky`), validación de rango `pack_format` / `min_format` / `max_format` frente a la versión de la instancia y botón **"Adaptar a MC {versión}"** con respaldo automático `.bak`.
+- **Botón 1-clic `/skin url` (SkinsRestorer) y fix de registros SRV en QuickPlay:**
+  - Nuevo botón en *Ajustes → Skin y Cuenta* que sube `custom_skin.png` vía `POST https://api.mineskin.org/generate/upload` (con caché SHA-1 en `config.json`, validación estricta `textures.minecraft.net/texture/` y fallback claro hacia `https://skinsrestorer.net/upload`).
+  - `--quickPlayMultiplayer` en MC `1.20+` conserva dominios sin `:puerto` para permitir resolución DNS SRV nativa (`aternos.me`, `playit.gg`).
+
 ## [1.1.0] — 2026-11-26
 
 ### Nuevas Funcionalidades

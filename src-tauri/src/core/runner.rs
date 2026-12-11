@@ -74,12 +74,8 @@ pub fn build_quickplay_args(mc_version: &str, server_address: Option<&str>) -> V
     };
 
     if supports_modern_quickplay(mc_version) {
-        let target = if raw.contains(':') {
-            raw.to_string()
-        } else {
-            format!("{raw}:25565")
-        };
-        vec!["--quickPlayMultiplayer".to_string(), target]
+        // Keep bare hostnames untouched on MC 1.20+ so Minecraft resolves DNS SRV (_minecraft._tcp) records natively.
+        vec!["--quickPlayMultiplayer".to_string(), raw.to_string()]
     } else {
         let (host, port) = match raw.split_once(':') {
             Some((h, p)) if !p.is_empty() => (h.to_string(), p.to_string()),
@@ -1046,8 +1042,12 @@ mod tests {
     #[test]
     fn test_quickplay_args_version_routing() {
         assert_eq!(
-            build_quickplay_args("1.21.4", Some("play.example.net")),
-            vec!["--quickPlayMultiplayer", "play.example.net:25565"]
+            build_quickplay_args("1.21.11", Some("play.example.net")),
+            vec!["--quickPlayMultiplayer", "play.example.net"]
+        );
+        assert_eq!(
+            build_quickplay_args("1.21.4", Some("servidor.aternos.me")),
+            vec!["--quickPlayMultiplayer", "servidor.aternos.me"]
         );
         assert_eq!(
             build_quickplay_args("1.20.1", Some("192.168.1.10:25577")),
@@ -1056,6 +1056,10 @@ mod tests {
         assert_eq!(
             build_quickplay_args("1.19.4", Some("mc.server.org:25580")),
             vec!["--server", "mc.server.org", "--port", "25580"]
+        );
+        assert_eq!(
+            build_quickplay_args("1.16.5", Some("play.example.net")),
+            vec!["--server", "play.example.net", "--port", "25565"]
         );
         assert_eq!(
             build_quickplay_args("1.8.9", Some("localhost")),

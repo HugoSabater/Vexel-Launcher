@@ -67,9 +67,14 @@ body,
 
 input,
 textarea,
-.selectable-logs {
+.selectable-logs,
+.selectable-text {
   user-select: text;
   -webkit-user-select: text;
+}
+
+.selectable-text {
+  cursor: text;
 }
 
 code,

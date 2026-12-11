@@ -12,7 +12,7 @@ use crate::error::{AppError, AppResult};
 
 const SKIN_PACK_FILENAME: &str = "_launcher_skin.zip";
 const SKIN_PACK_STAMP_FILENAME: &str = ".launcher_skin.sha1";
-const SKIN_PACK_FORMAT_VERSION: &str = "v3";
+const SKIN_PACK_FORMAT_VERSION: &str = "v4";
 const SKIN_PACK_ENTRY: &str = "\"file/_launcher_skin.zip\"";
 
 const DEFAULT_SKIN_NAMES: &[&str] = &[
@@ -31,7 +31,7 @@ fn build_skin_zip_blocking(skin_bytes: &[u8], zip_path: &Path) -> AppResult<()> 
     let mcmeta = r#"{
   "pack": {
     "pack_format": 34,
-    "supported_formats": [15, 69],
+    "supported_formats": [15, 99],
     "min_format": 15,
     "max_format": 99,
     "description": "Vexel Launcher - Skin personalizada"
@@ -266,7 +266,7 @@ mod tests {
         let zip_path = rp_dir.join("_launcher_skin.zip");
         let new_stamp_path = paths.instance_dir("demo").join(".launcher_skin.sha1");
         let stamp = tokio::fs::read_to_string(&new_stamp_path).await?;
-        assert!(stamp.starts_with("v3:"));
+        assert!(stamp.starts_with(&format!("{}:", super::SKIN_PACK_FORMAT_VERSION)));
         assert!(zip_path.exists());
         assert!(!legacy_stamp.exists());
 

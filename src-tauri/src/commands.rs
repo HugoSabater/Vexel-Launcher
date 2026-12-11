@@ -5,16 +5,23 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
+use sha1::{Digest, Sha1};
 use tauri::ipc::Channel;
 use tauri::{State, Window};
 use tokio::sync::Mutex;
 
 use crate::core::content::{
-    delete_content_item, get_dynamic_recommendations as fetch_dynamic_recommendations,
-    get_optimization_stack_info, import_content_bytes_with_options,
-    import_content_file_with_options, inject_modrinth_preset, install_single_modrinth_item,
-    list_instance_content, search_modrinth_catalog, toggle_content_item, ContentItem, ContentKind,
-    ModrinthSearchResult, OptimizationStackInfo, PerformancePreset,
+    adapt_resource_pack_format, delete_content_item,
+    get_dynamic_recommendations as fetch_dynamic_recommendations,
+    get_modrinth_project_details as fetch_modrinth_project_details,
+    get_optimization_stack_info,
+    get_other_instances_recommendations as fetch_other_instances_recommendations,
+    import_content_bytes_with_options, import_content_file_with_options,
+    import_from_instance_smart, inject_modrinth_preset, install_single_modrinth_item,
+    list_instance_content_for_version, preview_cross_instance_content as scan_cross_instance_content,
+    search_modrinth_catalog, toggle_content_item, ContentItem, ContentKind,
+    CrossInstanceImportResult, CrossInstanceImportSelection, CrossInstanceItem,
+    ModrinthProjectDetails, ModrinthSearchResult, OptimizationStackInfo, PerformancePreset,
 };
 use crate::core::downloader::{verify_and_download_all, DownloadProgress};
 use crate::core::global_options::{
@@ -357,7 +364,111 @@ pub async fn list_profile_content(
     profile_id: String,
     kind: ContentKind,
 ) -> AppResult<Vec<ContentItem>> {
-    list_instance_content(&state.paths, &profile_id, kind).await
+    let mc_version = {
+        let guard = state.config.lock().await;
+        guard
+            .profiles
+            .iter()
+            .find(|p| p.id == profile_id)
+            .map(|p| p.mc_version.clone())
+    };
+    list_instance_content_for_version(&state.paths, &profile_id, kind, mc_version.as_deref()).await
+}
+
+#[tauri::command]
+pub async fn get_modrinth_project_details(
+    state: State<'_, AppState>,
+    slug_or_id: String,
+) -> AppResult<ModrinthProjectDetails> {
+    fetch_modrinth_project_details(&state.client, &slug_or_id).await
+}
+
+#[tauri::command]
+pub async fn adapt_profile_resource_pack(
+    state: State<'_, AppState>,
+    profile_id: String,
+    file_name: String,
+) -> AppResult<String> {
+    let mc_version = {
+        let guard = state.config.lock().await;
+        guard
+            .profiles
+            .iter()
+            .find(|p| p.id == profile_id)
+            .map(|p| p.mc_version.clone())
+            .ok_or_else(|| AppError::ConfigError(format!("Profile '{profile_id}' not found")))?
+    };
+    adapt_resource_pack_format(&state.paths, &profile_id, &file_name, &mc_version).await
+}
+
+#[tauri::command]
+pub async fn preview_cross_instance_content(
+    state: State<'_, AppState>,
+    source_profile_id: String,
+    target_profile_id: String,
+) -> AppResult<Vec<CrossInstanceItem>> {
+    scan_cross_instance_content(&state.paths, &source_profile_id, &target_profile_id).await
+}
+
+#[tauri::command]
+pub async fn import_from_instance(
+    state: State<'_, AppState>,
+    source_profile_id: String,
+    target_profile_id: String,
+    selections: Vec<CrossInstanceImportSelection>,
+    on_progress: Channel<LaunchProgressEvent>,
+) -> AppResult<CrossInstanceImportResult> {
+    let target_profile = {
+        let guard = state.config.lock().await;
+        guard
+            .profiles
+            .iter()
+            .find(|p| p.id == target_profile_id)
+            .cloned()
+            .ok_or_else(|| {
+                AppError::ConfigError(format!("Profile '{target_profile_id}' not found"))
+            })?
+    };
+
+    let loader_str = match target_profile.loader {
+        ModLoaderKind::Vanilla => "vanilla",
+        ModLoaderKind::Fabric => "fabric",
+        ModLoaderKind::Forge => "forge",
+        ModLoaderKind::NeoForge => "neoforge",
+    };
+
+    import_from_instance_smart(
+        &state.client,
+        &state.paths,
+        &source_profile_id,
+        &target_profile.id,
+        &target_profile.mc_version,
+        loader_str,
+        selections,
+        move |progress| {
+            let _ = on_progress.send(progress.into());
+        },
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn get_other_instances_recommendations(
+    state: State<'_, AppState>,
+    profile_id: String,
+    kind: ContentKind,
+) -> AppResult<Vec<ModrinthSearchResult>> {
+    let other_ids: Vec<String> = {
+        let guard = state.config.lock().await;
+        guard
+            .profiles
+            .iter()
+            .filter(|p| p.id != profile_id)
+            .map(|p| p.id.clone())
+            .collect()
+    };
+    fetch_other_instances_recommendations(&state.client, &state.paths, &profile_id, &other_ids, kind)
+        .await
 }
 
 #[tauri::command]
@@ -782,10 +893,196 @@ pub async fn upload_custom_skin_bytes(
     {
         let mut guard = state.config.lock().await;
         guard.skin_path = Some(dest.to_string_lossy().into_owned());
+        guard.cached_skin_sha1 = None;
+        guard.cached_skin_texture_url = None;
         save_config_atomic(&state.paths, &guard).await?;
     }
 
     Ok(encode_png_data_url(&bytes))
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ServerSkinCommandResult {
+    pub command: String,
+    pub texture_url: String,
+    pub from_cache: bool,
+}
+
+#[must_use]
+fn is_valid_minecraft_texture_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    let valid_prefix = trimmed.starts_with("http://textures.minecraft.net/texture/")
+        || trimmed.starts_with("https://textures.minecraft.net/texture/");
+    valid_prefix
+        && !trimmed.chars().any(|c| {
+            c.is_control()
+                || c.is_whitespace()
+                || matches!(c, '"' | '\'' | '<' | '>' | '\\')
+        })
+}
+
+fn build_mineskin_multipart_body(png_bytes: &[u8], variant: &str) -> (String, Vec<u8>) {
+    let boundary = "----VexelSkinBoundary7MA4YWxkTrZu0gW";
+    let mut body = Vec::with_capacity(png_bytes.len() + 512);
+    body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+    body.extend_from_slice(b"Content-Disposition: form-data; name=\"variant\"\r\n\r\n");
+    body.extend_from_slice(variant.as_bytes());
+    body.extend_from_slice(b"\r\n");
+    body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+    body.extend_from_slice(b"Content-Disposition: form-data; name=\"visibility\"\r\n\r\n1\r\n");
+    body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+    body.extend_from_slice(
+        b"Content-Disposition: form-data; name=\"file\"; filename=\"skin.png\"\r\nContent-Type: image/png\r\n\r\n",
+    );
+    body.extend_from_slice(png_bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    (format!("multipart/form-data; boundary={boundary}"), body)
+}
+
+#[tauri::command]
+pub async fn generate_server_skin_command(
+    state: State<'_, AppState>,
+) -> AppResult<ServerSkinCommandResult> {
+    let (skin_path_opt, skin_model, cached_sha1, cached_url) = {
+        let guard = state.config.lock().await;
+        (
+            guard.skin_path.clone(),
+            guard.skin_model.clone(),
+            guard.cached_skin_sha1.clone(),
+            guard.cached_skin_texture_url.clone(),
+        )
+    };
+
+    let candidate = skin_path_opt
+        .map(PathBuf::from)
+        .unwrap_or_else(|| state.paths.custom_skin_path());
+
+    if !tokio::fs::try_exists(&candidate).await? {
+        return Err(AppError::ContentError(
+            "Primero sube una skin PNG personalizada en esta sección.".to_string(),
+        ));
+    }
+
+    let bytes = tokio::fs::read(&candidate).await?;
+    validate_skin_png(&bytes)?;
+
+    let variant = if skin_model.eq_ignore_ascii_case("slim") {
+        "slim"
+    } else {
+        "classic"
+    };
+
+    let mut hasher = Sha1::new();
+    hasher.update(&bytes);
+    let sha1_hex = hex::encode(hasher.finalize());
+
+    if cached_sha1.as_deref() == Some(sha1_hex.as_str()) {
+        if let Some(url) = cached_url.filter(|u| is_valid_minecraft_texture_url(u)) {
+            return Ok(ServerSkinCommandResult {
+                command: format!("/skin url \"{url}\" {variant}"),
+                texture_url: url,
+                from_cache: true,
+            });
+        }
+    }
+
+    let (content_type, body) = build_mineskin_multipart_body(&bytes, variant);
+    let resp = state
+        .client
+        .post("https://api.mineskin.org/generate/upload")
+        .header(reqwest::header::CONTENT_TYPE, content_type)
+        .timeout(Duration::from_secs(25))
+        .body(body)
+        .send()
+        .await
+        .map_err(|_| {
+            AppError::ContentError(
+                "No se pudo conectar con MineSkin. Puedes subir tu skin manualmente en skinsrestorer.net/upload."
+                    .to_string(),
+            )
+        })?;
+
+    if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err(AppError::ContentError(
+            "MineSkin está saturado temporalmente (429). Espera unos segundos o sube tu PNG en skinsrestorer.net/upload."
+                .to_string(),
+        ));
+    }
+    if !resp.status().is_success() {
+        return Err(AppError::ContentError(format!(
+            "MineSkin devolvió un error ({}). Puedes subir tu PNG manualmente en skinsrestorer.net/upload.",
+            resp.status().as_u16()
+        )));
+    }
+
+    let payload: serde_json::Value = resp.json().await.map_err(|_| {
+        AppError::ContentError(
+            "Respuesta inesperada de MineSkin. Usa skinsrestorer.net/upload como alternativa."
+                .to_string(),
+        )
+    })?;
+
+    let texture_url = payload
+        .pointer("/data/texture/url")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|u| is_valid_minecraft_texture_url(u))
+        .ok_or_else(|| {
+            AppError::ContentError(
+                "MineSkin no devolvió una URL válida de textures.minecraft.net.".to_string(),
+            )
+        })?
+        .to_string();
+
+    {
+        let mut guard = state.config.lock().await;
+        guard.cached_skin_sha1 = Some(sha1_hex);
+        guard.cached_skin_texture_url = Some(texture_url.clone());
+        save_config_atomic(&state.paths, &guard).await?;
+    }
+
+    Ok(ServerSkinCommandResult {
+        command: format!("/skin url \"{texture_url}\" {variant}"),
+        texture_url,
+        from_cache: false,
+    })
+}
+
+#[tauri::command]
+pub async fn reveal_custom_skin_in_explorer(state: State<'_, AppState>) -> AppResult<()> {
+    let skin_path_opt = {
+        let guard = state.config.lock().await;
+        guard.skin_path.clone()
+    };
+    let candidate = skin_path_opt
+        .map(PathBuf::from)
+        .unwrap_or_else(|| state.paths.custom_skin_path());
+
+    #[cfg(windows)]
+    {
+        if tokio::fs::try_exists(&candidate).await.unwrap_or(false) {
+            tokio::process::Command::new("explorer.exe")
+                .arg(format!("/select,{}", candidate.to_string_lossy()))
+                .spawn()
+                .map_err(|err| {
+                    AppError::ProcessLaunch(format!("No se pudo abrir el Explorador: {err}"))
+                })?;
+        } else {
+            let dir = state.paths.shared_skins_dir();
+            let _ = tokio::fs::create_dir_all(&dir).await;
+            tokio::process::Command::new("explorer.exe")
+                .arg(&dir)
+                .spawn()
+                .map_err(|err| {
+                    AppError::ProcessLaunch(format!("No se pudo abrir el Explorador: {err}"))
+                })?;
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = candidate;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -2017,10 +2314,29 @@ pub async fn check_launcher_update(state: State<'_, AppState>) -> AppResult<Upda
     Ok(result)
 }
 
+#[must_use]
+fn is_safe_external_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    let allowed_prefix = trimmed.starts_with(ALLOWED_RELEASE_URL_PREFIX)
+        || trimmed.starts_with("https://modrinth.com/")
+        || trimmed == "https://skinsrestorer.net/upload";
+    if !allowed_prefix {
+        return false;
+    }
+    !trimmed.chars().any(|c| {
+        c.is_control()
+            || c.is_whitespace()
+            || matches!(
+                c,
+                '&' | '|' | '"' | '\'' | '<' | '>' | ';' | '`' | '$' | '(' | ')' | '%' | '^'
+            )
+    })
+}
+
 #[tauri::command]
 pub async fn open_external_url(url: String) -> AppResult<()> {
     let trimmed = url.trim();
-    if !is_safe_release_url(trimmed) {
+    if !is_safe_external_url(trimmed) {
         return Err(AppError::ConfigError(
             "URL externa no permitida por la política de seguridad.".to_string(),
         ));
@@ -2116,5 +2432,30 @@ mod tests {
         assert!(!is_safe_release_url(
             "https://github.com/HugoSabater/Vexel-Launcher/releases/tag/v1.1.0 | whoami"
         ));
+
+        assert!(super::is_safe_external_url("https://modrinth.com/mod/sodium"));
+        assert!(super::is_safe_external_url("https://skinsrestorer.net/upload"));
+        assert!(!super::is_safe_external_url("https://evil.example/mod/sodium"));
+        assert!(!super::is_safe_external_url("https://modrinth.com/mod/sodium&calc.exe"));
+
+        assert!(super::is_valid_minecraft_texture_url(
+            "http://textures.minecraft.net/texture/abcdef1234567890"
+        ));
+        assert!(super::is_valid_minecraft_texture_url(
+            "https://textures.minecraft.net/texture/abcdef1234567890"
+        ));
+        assert!(!super::is_valid_minecraft_texture_url(
+            "https://evil.example/texture/abc"
+        ));
+        assert!(!super::is_valid_minecraft_texture_url(
+            "http://textures.minecraft.net/texture/abc\" slim"
+        ));
+
+        let (ct, body) = super::build_mineskin_multipart_body(b"\x89PNG\r\n\x1a\nTEST", "slim");
+        assert!(ct.starts_with("multipart/form-data; boundary="));
+        let body_lossy = String::from_utf8_lossy(&body);
+        assert!(body_lossy.contains("name=\"variant\""));
+        assert!(body_lossy.contains("slim"));
+        assert!(body_lossy.contains("filename=\"skin.png\""));
     }
 }

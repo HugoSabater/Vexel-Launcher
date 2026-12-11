@@ -244,7 +244,7 @@ pub async fn get_optimization_stack_info(
     mc_version: &str,
 ) -> AppResult<OptimizationStackInfo> {
     let installed_items =
-        list_instance_content_internal(paths, profile_id, ContentKind::Mod, false).await?;
+        list_instance_content_internal(paths, profile_id, ContentKind::Mod, false, None).await?;
     let stack = fps_stack_for(loader, mc_version);
     let (major, minor) = parse_mc_version_pair(mc_version);
 
@@ -314,6 +314,16 @@ pub struct ContentItem {
     pub icon_url: Option<String>,
     #[serde(default)]
     pub metadata_warning: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub required_by: Vec<String>,
+    #[serde(default)]
+    pub pack_compat_warning: Option<String>,
+    #[serde(default)]
+    pub pack_can_adapt: bool,
+    #[serde(default)]
+    pub optifine_warning: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -348,6 +358,139 @@ pub struct ContentIndexEntry {
     pub metadata_warning: Option<String>,
     #[serde(default)]
     pub metadata_checked: bool,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub depends_on: Vec<String>,
+    #[serde(default)]
+    pub required_by_projects: Vec<String>,
+    #[serde(default)]
+    pub optifine_features: Vec<String>,
+    #[serde(default)]
+    pub pack_min_format: Option<u32>,
+    #[serde(default)]
+    pub pack_max_format: Option<u32>,
+    #[serde(default)]
+    pub details_checked: bool,
+}
+
+#[must_use]
+pub fn strip_mc_formatting_codes(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '§' {
+            let _ = chars.next();
+            continue;
+        }
+        out.push(ch);
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[must_use]
+pub fn normalize_mod_dep_id(raw: &str) -> String {
+    let lower = raw.trim().to_lowercase();
+    match lower.as_str() {
+        "fabric" | "fabric_api" | "fabricapi" | "fabric-api" => "fabric-api".to_string(),
+        _ => lower,
+    }
+}
+
+#[must_use]
+fn is_internal_launcher_file(kind: ContentKind, file_name: &str) -> bool {
+    kind == ContentKind::ResourcePack
+        && (file_name.eq_ignore_ascii_case("_launcher_skin.zip")
+            || file_name.eq_ignore_ascii_case("_launcher_skin.zip.disabled"))
+}
+
+#[must_use]
+pub fn mc_version_to_resource_pack_format(mc_version: &str) -> Option<u32> {
+    let (major, minor, patch) = parse_mc_version_triple(mc_version);
+    if major >= 26 {
+        return Some(84);
+    }
+    if major != 1 {
+        return None;
+    }
+    match (minor, patch) {
+        (16, 0..=1) => Some(5),
+        (16, _) => Some(6),
+        (17, _) => Some(7),
+        (18, _) => Some(8),
+        (19, 0..=2) => Some(9),
+        (19, 3) => Some(12),
+        (19, _) => Some(13),
+        (20, 0..=1) => Some(15),
+        (20, 2) => Some(18),
+        (20, 3..=4) => Some(22),
+        (20, _) => Some(32),
+        (21, 0..=1) => Some(34),
+        (21, 2..=3) => Some(42),
+        (21, 4) => Some(46),
+        (21, 5) => Some(55),
+        (21, 6) => Some(63),
+        (21, 7..=8) => Some(64),
+        (21, 9..=10) => Some(69),
+        (21, 11) => Some(75),
+        (21, _) => Some(75),
+        _ => None,
+    }
+}
+
+#[must_use]
+fn pack_format_to_mc_hint(fmt: u32) -> &'static str {
+    match fmt {
+        0..=5 => "1.15–1.16.1",
+        6 => "1.16.5",
+        7 => "1.17.1",
+        8 => "1.18.2",
+        9..=11 => "1.19.2",
+        12 => "1.19.3",
+        13..=14 => "1.19.4",
+        15..=17 => "1.20.1",
+        18..=21 => "1.20.2",
+        22..=31 => "1.20.4",
+        32..=33 => "1.20.6",
+        34..=41 => "1.21.1",
+        42..=45 => "1.21.3",
+        46..=54 => "1.21.4",
+        55..=62 => "1.21.5",
+        63 => "1.21.6",
+        64..=68 => "1.21.8",
+        69..=74 => "1.21.10",
+        75..=83 => "1.21.11",
+        _ => "26.x",
+    }
+}
+
+#[must_use]
+fn build_optifine_warning(features: &[String]) -> Option<String> {
+    if features.is_empty() {
+        return None;
+    }
+    if features.iter().any(|f| f == "lightmap") {
+        return Some(
+            "Requiere OptiFine (lightmap/Fullbright): en Fabric/Sodium no tendrá efecto. Instala el mod Gamma Utils o Polytone."
+                .to_string(),
+        );
+    }
+    if features.iter().any(|f| f == "cem") {
+        return Some(
+            "Requiere OptiFine (modelos CEM): en Fabric/NeoForge instala Entity Model Features (EMF) + Entity Texture Features (ETF)."
+                .to_string(),
+        );
+    }
+    if features.iter().any(|f| f == "ctm") {
+        return Some(
+            "Requiere OptiFine (texturas conectadas CTM): en Fabric/NeoForge instala el mod Continuity."
+                .to_string(),
+        );
+    }
+    Some(
+        "Requiere OptiFine o mods equivalentes (Polytone / FabricSkyBoxes) para mostrar todos sus efectos."
+            .to_string(),
+    )
 }
 
 #[must_use]
@@ -500,6 +643,29 @@ impl InstanceContentIndex {
                 existing.metadata_warning = None;
                 existing.metadata_checked = false;
             }
+            if entry.description.is_some() {
+                existing.description = entry.description;
+            }
+            if !entry.required_by_projects.is_empty() {
+                for req in entry.required_by_projects {
+                    if !existing.required_by_projects.contains(&req) {
+                        existing.required_by_projects.push(req);
+                    }
+                }
+            }
+            if entry.details_checked {
+                existing.depends_on = entry.depends_on;
+                existing.optifine_features = entry.optifine_features;
+                existing.pack_min_format = entry.pack_min_format;
+                existing.pack_max_format = entry.pack_max_format;
+                existing.details_checked = true;
+            } else if size_changed {
+                existing.depends_on.clear();
+                existing.optifine_features.clear();
+                existing.pack_min_format = None;
+                existing.pack_max_format = None;
+                existing.details_checked = false;
+            }
         } else {
             self.entries.push(entry);
         }
@@ -586,7 +752,11 @@ struct FabricModJson {
     name: Option<String>,
     version: Option<String>,
     #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
     icon: Option<serde_json::Value>,
+    #[serde(default)]
+    depends: Option<HashMap<String, serde_json::Value>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -594,8 +764,13 @@ struct ArchiveInspection {
     mod_id: Option<String>,
     display_name: Option<String>,
     version: Option<String>,
+    description: Option<String>,
+    depends_on: Vec<String>,
     icon_png: Option<Vec<u8>>,
     metadata_warning: Option<String>,
+    optifine_features: Vec<String>,
+    pack_min_format: Option<u32>,
+    pack_max_format: Option<u32>,
 }
 
 fn normalize_zip_entry_path(raw: &str) -> Option<String> {
@@ -648,9 +823,136 @@ fn extract_valid_png_from_zip(archive: &mut zip::ZipArchive<File>, entry_path: &
     Some(bytes)
 }
 
-fn validate_resource_pack_mcmeta(archive: &mut zip::ZipArchive<File>) -> Option<String> {
+fn extract_json_text_component(val: &serde_json::Value) -> String {
+    match val {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Array(arr) => arr
+            .iter()
+            .map(extract_json_text_component)
+            .collect::<Vec<_>>()
+            .join(""),
+        serde_json::Value::Object(map) => {
+            let mut out = map
+                .get("text")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            if let Some(extra) = map.get("extra") {
+                out.push_str(&extract_json_text_component(extra));
+            }
+            out
+        }
+        _ => String::new(),
+    }
+}
+
+fn parse_mc_format_number(val: &serde_json::Value) -> Option<u32> {
+    if let Some(n) = val.as_u64() {
+        return u32::try_from(n).ok();
+    }
+    if let Some(arr) = val.as_array() {
+        return arr.first().and_then(serde_json::Value::as_u64).and_then(|n| u32::try_from(n).ok());
+    }
+    None
+}
+
+fn parse_pack_format_range(pack_obj: &serde_json::Map<String, serde_json::Value>) -> (Option<u32>, Option<u32>) {
+    let mut min_f: Option<u32> = None;
+    let mut max_f: Option<u32> = None;
+
+    if let Some(pf) = pack_obj.get("pack_format").and_then(parse_mc_format_number) {
+        min_f = Some(pf);
+        max_f = Some(pf);
+    }
+
+    if let Some(sf) = pack_obj.get("supported_formats") {
+        match sf {
+            serde_json::Value::Number(n) => {
+                if let Some(v) = n.as_u64().and_then(|x| u32::try_from(x).ok()) {
+                    min_f = Some(min_f.map_or(v, |prev| prev.min(v)));
+                    max_f = Some(max_f.map_or(v, |prev| prev.max(v)));
+                }
+            }
+            serde_json::Value::Array(arr) => {
+                let lo = arr.first().and_then(serde_json::Value::as_u64).and_then(|x| u32::try_from(x).ok());
+                let hi = arr.get(1).and_then(serde_json::Value::as_u64).and_then(|x| u32::try_from(x).ok()).or(lo);
+                if let Some(v) = lo {
+                    min_f = Some(min_f.map_or(v, |prev| prev.min(v)));
+                }
+                if let Some(v) = hi {
+                    max_f = Some(max_f.map_or(v, |prev| prev.max(v)));
+                }
+            }
+            serde_json::Value::Object(obj) => {
+                let lo = obj.get("min_inclusive").and_then(serde_json::Value::as_u64).and_then(|x| u32::try_from(x).ok());
+                let hi = obj.get("max_inclusive").and_then(serde_json::Value::as_u64).and_then(|x| u32::try_from(x).ok());
+                if let Some(v) = lo {
+                    min_f = Some(min_f.map_or(v, |prev| prev.min(v)));
+                }
+                if let Some(v) = hi {
+                    max_f = Some(max_f.map_or(v, |prev| prev.max(v)));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if let Some(lo) = pack_obj.get("min_format").and_then(parse_mc_format_number) {
+        min_f = Some(min_f.map_or(lo, |prev| prev.min(lo)));
+    }
+    if let Some(hi) = pack_obj.get("max_format").and_then(parse_mc_format_number) {
+        max_f = Some(max_f.map_or(hi, |prev| prev.max(hi)));
+    }
+
+    (min_f, max_f)
+}
+
+#[derive(Debug, Default)]
+struct ResourcePackScan {
+    metadata_warning: Option<String>,
+    description: Option<String>,
+    pack_min_format: Option<u32>,
+    pack_max_format: Option<u32>,
+    optifine_features: Vec<String>,
+}
+
+fn scan_resource_pack_archive(archive: &mut zip::ZipArchive<File>) -> ResourcePackScan {
+    let mut scan = ResourcePackScan::default();
+
+    // Detect OptiFine-dependent asset paths before opening pack.mcmeta
+    let mut has_lightmap = false;
+    let mut has_cem = false;
+    let mut has_ctm = false;
+    let mut has_sky = false;
+    for raw_name in archive.file_names() {
+        let lower = raw_name.replace('\\', "/").to_lowercase();
+        let trimmed = lower.trim_start_matches('/');
+        if trimmed.contains("assets/minecraft/optifine/lightmap/") {
+            has_lightmap = true;
+        } else if trimmed.contains("assets/minecraft/optifine/cem/") {
+            has_cem = true;
+        } else if trimmed.contains("assets/minecraft/optifine/ctm/") {
+            has_ctm = true;
+        } else if trimmed.contains("assets/minecraft/optifine/sky/") {
+            has_sky = true;
+        }
+    }
+    if has_lightmap {
+        scan.optifine_features.push("lightmap".to_string());
+    }
+    if has_cem {
+        scan.optifine_features.push("cem".to_string());
+    }
+    if has_ctm {
+        scan.optifine_features.push("ctm".to_string());
+    }
+    if has_sky {
+        scan.optifine_features.push("sky".to_string());
+    }
+
     let Ok(entry) = archive.by_name("pack.mcmeta") else {
-        return Some("Falta pack.mcmeta en la raíz del archivo ZIP.".to_string());
+        scan.metadata_warning = Some("Falta pack.mcmeta en la raíz del archivo ZIP.".to_string());
+        return scan;
     };
     let mut bytes = Vec::new();
     if entry
@@ -658,31 +960,43 @@ fn validate_resource_pack_mcmeta(archive: &mut zip::ZipArchive<File>) -> Option<
         .read_to_end(&mut bytes)
         .is_err()
     {
-        return Some("No se pudo leer pack.mcmeta dentro del archivo ZIP.".to_string());
+        scan.metadata_warning =
+            Some("No se pudo leer pack.mcmeta dentro del archivo ZIP.".to_string());
+        return scan;
     }
     if bytes.len() > MAX_PACK_MCMETA_BYTES {
-        return Some("pack.mcmeta supera el tamaño máximo permitido.".to_string());
+        scan.metadata_warning = Some("pack.mcmeta supera el tamaño máximo permitido.".to_string());
+        return scan;
     }
 
     let clean_bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
     match serde_json::from_slice::<serde_json::Value>(clean_bytes) {
-        Err(err) => Some(format!(
-            "pack.mcmeta tiene errores de sintaxis JSON (línea {}, columna {}): Minecraft podría ignorarlo.",
-            err.line(),
-            err.column()
-        )),
+        Err(err) => {
+            scan.metadata_warning = Some(format!(
+                "pack.mcmeta tiene errores de sintaxis JSON (línea {}, columna {}): Minecraft podría ignorarlo.",
+                err.line(),
+                err.column()
+            ));
+        }
         Ok(val) => {
-            let has_pack_obj = val
-                .as_object()
-                .and_then(|obj| obj.get("pack"))
-                .is_some_and(serde_json::Value::is_object);
-            if has_pack_obj {
-                None
+            if let Some(pack_obj) = val.as_object().and_then(|o| o.get("pack")).and_then(serde_json::Value::as_object) {
+                let (min_f, max_f) = parse_pack_format_range(pack_obj);
+                scan.pack_min_format = min_f;
+                scan.pack_max_format = max_f;
+                if let Some(desc_val) = pack_obj.get("description") {
+                    let clean_desc = strip_mc_formatting_codes(&extract_json_text_component(desc_val));
+                    if !clean_desc.is_empty() {
+                        scan.description = Some(clean_desc);
+                    }
+                }
             } else {
-                Some("pack.mcmeta no contiene un bloque \"pack\" válido.".to_string())
+                scan.metadata_warning =
+                    Some("pack.mcmeta no contiene un bloque \"pack\" válido.".to_string());
             }
         }
     }
+
+    scan
 }
 
 fn strip_toml_inline_comment(line: &str) -> &str {
@@ -732,7 +1046,16 @@ struct ForgeModsTomlMeta {
     mod_id: Option<String>,
     display_name: Option<String>,
     version: Option<String>,
+    description: Option<String>,
     logo_file: Option<String>,
+    depends_on: Vec<String>,
+}
+
+fn is_ignored_mod_dependency(dep_id: &str) -> bool {
+    matches!(
+        dep_id,
+        "minecraft" | "java" | "fabricloader" | "fabric-loader" | "forge" | "neoforge" | "mixinextras" | "*"
+    )
 }
 
 fn parse_forge_mods_toml(raw: &str) -> ForgeModsTomlMeta {
@@ -740,7 +1063,24 @@ fn parse_forge_mods_toml(raw: &str) -> ForgeModsTomlMeta {
     let mut top_level_logo: Option<String> = None;
     let mut mods_block_count = 0_usize;
     let mut in_first_mods_block = false;
+    let mut in_dep_block = false;
     let mut in_top_level = true;
+    let mut cur_dep_id: Option<String> = None;
+    let mut cur_dep_required = false;
+
+    let flush_dep = |out: &mut ForgeModsTomlMeta, dep_id: &mut Option<String>, req: &mut bool| {
+        if *req {
+            if let Some(id) = dep_id.take() {
+                let norm = normalize_mod_dep_id(&id);
+                if !norm.is_empty() && !is_ignored_mod_dependency(&norm) && !out.depends_on.contains(&norm) {
+                    out.depends_on.push(norm);
+                }
+            }
+        } else {
+            *dep_id = None;
+        }
+        *req = false;
+    };
 
     for raw_line in raw.lines() {
         let line = strip_toml_inline_comment(raw_line).trim();
@@ -748,13 +1088,19 @@ fn parse_forge_mods_toml(raw: &str) -> ForgeModsTomlMeta {
             continue;
         }
         if line.starts_with('[') && line.ends_with(']') {
+            flush_dep(&mut out, &mut cur_dep_id, &mut cur_dep_required);
             in_top_level = false;
             let header = line.trim_matches(|c| c == '[' || c == ']').trim();
             if line.starts_with("[[") && header == "mods" {
                 mods_block_count += 1;
                 in_first_mods_block = mods_block_count == 1;
+                in_dep_block = false;
+            } else if line.starts_with("[[") && header.starts_with("dependencies.") {
+                in_first_mods_block = false;
+                in_dep_block = true;
             } else {
                 in_first_mods_block = false;
+                in_dep_block = false;
             }
             continue;
         }
@@ -763,6 +1109,20 @@ fn parse_forge_mods_toml(raw: &str) -> ForgeModsTomlMeta {
             continue;
         };
         let key = key_raw.trim();
+
+        if in_dep_block {
+            if key == "modId" {
+                cur_dep_id = parse_toml_string_value(val_raw);
+            } else if key == "mandatory" {
+                cur_dep_required = val_raw.trim().eq_ignore_ascii_case("true");
+            } else if key == "type" {
+                if let Some(t) = parse_toml_string_value(val_raw) {
+                    cur_dep_required = t.eq_ignore_ascii_case("required");
+                }
+            }
+            continue;
+        }
+
         let Some(val) = parse_toml_string_value(val_raw).filter(|s| !s.trim().is_empty()) else {
             continue;
         };
@@ -772,6 +1132,12 @@ fn parse_forge_mods_toml(raw: &str) -> ForgeModsTomlMeta {
                 "modId" if out.mod_id.is_none() => out.mod_id = Some(val),
                 "displayName" if out.display_name.is_none() => out.display_name = Some(val),
                 "version" if out.version.is_none() => out.version = Some(val),
+                "description" if out.description.is_none() => {
+                    let clean = strip_mc_formatting_codes(&val);
+                    if !clean.is_empty() {
+                        out.description = Some(clean);
+                    }
+                }
                 "logoFile" if out.logo_file.is_none() => out.logo_file = Some(val),
                 _ => {}
             }
@@ -779,6 +1145,8 @@ fn parse_forge_mods_toml(raw: &str) -> ForgeModsTomlMeta {
             top_level_logo = Some(val);
         }
     }
+
+    flush_dep(&mut out, &mut cur_dep_id, &mut cur_dep_required);
 
     if out.logo_file.is_none() {
         out.logo_file = top_level_logo;
@@ -848,8 +1216,29 @@ fn inspect_archive_blocking(archive_path: &Path, kind: ContentKind) -> ArchiveIn
                     {
                         if let Ok(parsed) = serde_json::from_str::<FabricModJson>(&raw) {
                             out.mod_id = parsed.id.filter(|s| !s.trim().is_empty());
-                            out.display_name = parsed.name.filter(|s| !s.trim().is_empty());
+                            out.display_name = parsed
+                                .name
+                                .map(|s| strip_mc_formatting_codes(&s))
+                                .filter(|s| !s.is_empty());
                             out.version = parsed.version.filter(|s| !s.trim().is_empty());
+                            out.description = parsed
+                                .description
+                                .map(|s| strip_mc_formatting_codes(&s))
+                                .filter(|s| !s.is_empty());
+                            if let Some(depends_map) = parsed.depends {
+                                let mut deps = Vec::new();
+                                for dep_key in depends_map.keys() {
+                                    let norm = normalize_mod_dep_id(dep_key);
+                                    if !norm.is_empty()
+                                        && !is_ignored_mod_dependency(&norm)
+                                        && !deps.contains(&norm)
+                                    {
+                                        deps.push(norm);
+                                    }
+                                }
+                                deps.sort();
+                                out.depends_on = deps;
+                            }
                             parsed.icon.as_ref().and_then(select_fabric_icon_path)
                         } else {
                             None
@@ -885,7 +1274,12 @@ fn inspect_archive_blocking(archive_path: &Path, kind: ContentKind) -> ArchiveIn
             if let Some(raw_toml) = forge_raw {
                 let parsed = parse_forge_mods_toml(&raw_toml);
                 out.mod_id = parsed.mod_id;
-                out.display_name = parsed.display_name;
+                out.display_name = parsed
+                    .display_name
+                    .map(|s| strip_mc_formatting_codes(&s))
+                    .filter(|s| !s.is_empty());
+                out.description = parsed.description;
+                out.depends_on = parsed.depends_on;
                 out.version = match parsed.version {
                     Some(v) if v.contains("${file.jarVersion}") => {
                         extract_manifest_impl_version(&mut archive)
@@ -899,11 +1293,19 @@ fn inspect_archive_blocking(archive_path: &Path, kind: ContentKind) -> ArchiveIn
 
             out
         }
-        ContentKind::ResourcePack => ArchiveInspection {
-            icon_png: extract_valid_png_from_zip(&mut archive, "pack.png"),
-            metadata_warning: validate_resource_pack_mcmeta(&mut archive),
-            ..ArchiveInspection::default()
-        },
+        ContentKind::ResourcePack => {
+            let icon_png = extract_valid_png_from_zip(&mut archive, "pack.png");
+            let rp_scan = scan_resource_pack_archive(&mut archive);
+            ArchiveInspection {
+                icon_png,
+                description: rp_scan.description,
+                metadata_warning: rp_scan.metadata_warning,
+                optifine_features: rp_scan.optifine_features,
+                pack_min_format: rp_scan.pack_min_format,
+                pack_max_format: rp_scan.pack_max_format,
+                ..ArchiveInspection::default()
+            }
+        }
         ContentKind::Shader => ArchiveInspection {
             icon_png: extract_valid_png_from_zip(&mut archive, "pack.png"),
             ..ArchiveInspection::default()
@@ -1204,6 +1606,7 @@ fn parse_content_entry(
     size_bytes: u64,
     indexed: Option<&ContentIndexEntry>,
     resolved_icon_url: Option<String>,
+    mc_version: Option<&str>,
 ) -> Option<ContentItem> {
     let active_ext = match kind {
         ContentKind::Mod => ".jar",
@@ -1222,12 +1625,50 @@ fn parse_content_entry(
         return None;
     };
 
-    let display_name = indexed
+    let raw_display = indexed
         .and_then(|e| e.display_name.clone())
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| stem.to_string());
+    let cleaned_display = strip_mc_formatting_codes(&raw_display);
+    let display_name = if cleaned_display.is_empty() {
+        stem.to_string()
+    } else {
+        cleaned_display
+    };
 
     let fallback_modrinth = indexed.and_then(|e| sanitize_modrinth_icon_url(e.icon_url.clone()));
+    let metadata_warning = indexed.and_then(|e| e.metadata_warning.clone());
+    let optifine_warning = if kind == ContentKind::ResourcePack {
+        indexed.and_then(|e| build_optifine_warning(&e.optifine_features))
+    } else {
+        None
+    };
+
+    let mut pack_compat_warning = None;
+    let mut pack_can_adapt = false;
+    if kind == ContentKind::ResourcePack && metadata_warning.is_none() {
+        if let (Some(ver), Some(entry)) = (mc_version, indexed) {
+            if let (Some(expected_fmt), Some(min_f), Some(max_f)) = (
+                mc_version_to_resource_pack_format(ver),
+                entry.pack_min_format,
+                entry.pack_max_format,
+            ) {
+                if expected_fmt < min_f || expected_fmt > max_f {
+                    let hint = if min_f == max_f {
+                        pack_format_to_mc_hint(max_f).to_string()
+                    } else {
+                        format!(
+                            "{}–{}",
+                            pack_format_to_mc_hint(min_f),
+                            pack_format_to_mc_hint(max_f)
+                        )
+                    };
+                    pack_compat_warning = Some(format!("Formato MC {hint} (instancia {ver})"));
+                    pack_can_adapt = true;
+                }
+            }
+        }
+    }
 
     Some(ContentItem {
         file_name: file_name.to_string(),
@@ -1240,8 +1681,72 @@ fn parse_content_entry(
         slug: indexed.and_then(|e| e.slug.clone()),
         project_id: indexed.and_then(|e| e.project_id.clone()),
         icon_url: resolved_icon_url.or(fallback_modrinth),
-        metadata_warning: indexed.and_then(|e| e.metadata_warning.clone()),
+        metadata_warning,
+        description: indexed.and_then(|e| e.description.clone()),
+        required_by: Vec::new(),
+        pack_compat_warning,
+        pack_can_adapt,
+        optifine_warning,
     })
+}
+
+fn populate_mod_required_by(items: &mut [ContentItem], index: &InstanceContentIndex) {
+    // Build a lookup of active (enabled) mods and the normalized IDs they depend on
+    let mut active_deps: Vec<(String, String, Vec<String>)> = Vec::new();
+    let mut active_by_project_id: HashMap<String, String> = HashMap::new();
+
+    for item in items.iter() {
+        if !item.enabled {
+            continue;
+        }
+        if let Some(pid) = item.project_id.as_deref().filter(|s| !s.is_empty()) {
+            active_by_project_id.insert(pid.to_string(), item.display_name.clone());
+        }
+        let deps = index
+            .find_by_file(ContentKind::Mod, &item.file_name)
+            .map(|e| e.depends_on.clone())
+            .unwrap_or_default();
+        if !deps.is_empty() {
+            active_deps.push((item.file_name.clone(), item.display_name.clone(), deps));
+        }
+    }
+
+    for item in items.iter_mut() {
+        let mut target_keys: HashSet<String> = HashSet::new();
+        if let Some(mid) = item.mod_id.as_deref().filter(|s| !s.is_empty()) {
+            target_keys.insert(normalize_mod_dep_id(mid));
+        }
+        if let Some(slug) = item.slug.as_deref().filter(|s| !s.is_empty()) {
+            target_keys.insert(normalize_mod_dep_id(slug));
+            target_keys.insert(normalize_mod_dep_id(strip_loader_suffix(&slug.to_lowercase())));
+        }
+
+        let mut req_names: Vec<String> = Vec::new();
+        if !target_keys.is_empty() {
+            for (dep_file, dep_name, deps) in &active_deps {
+                if dep_file == &item.file_name {
+                    continue;
+                }
+                if deps.iter().any(|d| target_keys.contains(d)) && !req_names.contains(dep_name) {
+                    req_names.push(dep_name.clone());
+                }
+            }
+        }
+
+        // Also include Modrinth-tracked reverse dependencies when the parent mod is still active
+        if let Some(entry) = index.find_by_file(ContentKind::Mod, &item.file_name) {
+            for parent_pid in &entry.required_by_projects {
+                if let Some(parent_name) = active_by_project_id.get(parent_pid) {
+                    if parent_name != &item.display_name && !req_names.contains(parent_name) {
+                        req_names.push(parent_name.clone());
+                    }
+                }
+            }
+        }
+
+        req_names.sort_by_key(|a| a.to_lowercase());
+        item.required_by = req_names;
+    }
 }
 
 async fn remove_orphan_icon_file(icons_dir: &Path, index: &InstanceContentIndex, cache_file: &str) {
@@ -1264,6 +1769,7 @@ async fn list_instance_content_internal(
     profile_id: &str,
     kind: ContentKind,
     include_icons: bool,
+    mc_version: Option<&str>,
 ) -> AppResult<Vec<ContentItem>> {
     validate_profile_id(profile_id)?;
     paths.ensure_instance_dirs(profile_id).await?;
@@ -1283,6 +1789,9 @@ async fn list_instance_content_internal(
             continue;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
+        if is_internal_launcher_file(kind, &name) {
+            continue;
+        }
         if is_valid_extension_for_kind(&name, kind) {
             present_names.insert(name.clone());
             raw_files.push((name, meta.len()));
@@ -1330,6 +1839,7 @@ async fn list_instance_content_internal(
                     kind == ContentKind::ResourcePack && !entry.metadata_checked;
                 size_mismatch
                     || !entry.icon_checked
+                    || !entry.details_checked
                     || missing_mod_meta
                     || missing_cached_png
                     || missing_pack_meta
@@ -1349,12 +1859,12 @@ async fn list_instance_content_internal(
                 .into_iter()
                 .map(|(name, path, size)| {
                     let info = inspect_archive_blocking(&path, kind);
-                    let (cache_file, data_url) = if let Some(png_bytes) = info.icon_png {
+                    let (cache_file, data_url) = if let Some(ref png_bytes) = info.icon_png {
                         let target_name = icon_cache_filename(kind, &name);
                         let saved =
-                            write_cached_icon_blocking(&icons_dir_clone, &target_name, &png_bytes);
+                            write_cached_icon_blocking(&icons_dir_clone, &target_name, png_bytes);
                         let encoded = if include_icons {
-                            Some(encode_png_data_url(&png_bytes))
+                            Some(encode_png_data_url(png_bytes))
                         } else {
                             None
                         };
@@ -1362,33 +1872,14 @@ async fn list_instance_content_internal(
                     } else {
                         (None, None)
                     };
-                    (
-                        name,
-                        size,
-                        info.mod_id,
-                        info.display_name,
-                        info.version,
-                        cache_file,
-                        data_url,
-                        info.metadata_warning,
-                    )
+                    (name, size, info, cache_file, data_url)
                 })
                 .collect::<Vec<_>>()
         })
         .await
         .map_err(|err| AppError::ContentError(format!("Archive metadata/icon scan failed: {err}")))?;
 
-        for (
-            name,
-            size,
-            mod_id,
-            display_name,
-            version,
-            cache_file,
-            data_url,
-            metadata_warning,
-        ) in scanned
-        {
+        for (name, size, info, cache_file, data_url) in scanned {
             if let Some(url) = data_url {
                 resolved_icon_urls.insert(name.clone(), url);
             }
@@ -1397,15 +1888,22 @@ async fn list_instance_content_internal(
                 file_name: name,
                 project_id: None,
                 slug: None,
-                mod_id,
-                display_name,
-                version,
+                mod_id: info.mod_id,
+                display_name: info.display_name,
+                version: info.version,
                 cached_size: size,
                 icon_url: None,
                 icon_cache_file: cache_file,
                 icon_checked: true,
-                metadata_warning,
+                metadata_warning: info.metadata_warning,
                 metadata_checked: true,
+                description: info.description,
+                depends_on: info.depends_on,
+                required_by_projects: Vec::new(),
+                optifine_features: info.optifine_features,
+                pack_min_format: info.pack_min_format,
+                pack_max_format: info.pack_max_format,
+                details_checked: true,
             });
             index_dirty = true;
         }
@@ -1454,12 +1952,25 @@ async fn list_instance_content_internal(
         .filter_map(|(name, size)| {
             let indexed = index.find_by_file(kind, &name);
             let local_icon = resolved_icon_urls.remove(&name);
-            parse_content_entry(&name, kind, size, indexed, local_icon)
+            parse_content_entry(&name, kind, size, indexed, local_icon, mc_version)
         })
         .collect();
 
+    if kind == ContentKind::Mod {
+        populate_mod_required_by(&mut items, &index);
+    }
+
     items.sort_by_key(|a| a.display_name.to_lowercase());
     Ok(items)
+}
+
+pub async fn list_instance_content_for_version(
+    paths: &LauncherPaths,
+    profile_id: &str,
+    kind: ContentKind,
+    mc_version: Option<&str>,
+) -> AppResult<Vec<ContentItem>> {
+    list_instance_content_internal(paths, profile_id, kind, true, mc_version).await
 }
 
 pub async fn list_instance_content(
@@ -1467,7 +1978,7 @@ pub async fn list_instance_content(
     profile_id: &str,
     kind: ContentKind,
 ) -> AppResult<Vec<ContentItem>> {
-    list_instance_content_internal(paths, profile_id, kind, true).await
+    list_instance_content_internal(paths, profile_id, kind, true, None).await
 }
 
 pub async fn toggle_content_item(
@@ -1525,7 +2036,7 @@ pub async fn toggle_content_item(
         None
     };
 
-    parse_content_entry(&target_name, kind, meta.len(), indexed, local_icon).ok_or_else(|| {
+    parse_content_entry(&target_name, kind, meta.len(), indexed, local_icon, None).ok_or_else(|| {
         AppError::ContentError(format!("Unsupported content extension for '{target_name}'"))
     })
 }
@@ -1584,48 +2095,48 @@ async fn finalize_imported_item(
     let file_name_owned = file_name.to_string();
     let scanned = tokio::task::spawn_blocking(move || {
         let info = inspect_archive_blocking(&p_clone, kind);
-        let (cache_file, data_url) = if let Some(png_bytes) = info.icon_png {
+        let (cache_file, data_url) = if let Some(ref png_bytes) = info.icon_png {
             let target_name = icon_cache_filename(kind, &file_name_owned);
-            let saved = write_cached_icon_blocking(&icons_dir_clone, &target_name, &png_bytes);
-            (saved, Some(encode_png_data_url(&png_bytes)))
+            let saved = write_cached_icon_blocking(&icons_dir_clone, &target_name, png_bytes);
+            (saved, Some(encode_png_data_url(png_bytes)))
         } else {
             (None, None)
         };
-        (
-            info.mod_id,
-            info.display_name,
-            info.version,
-            cache_file,
-            data_url,
-            info.metadata_warning,
-        )
+        (info, cache_file, data_url)
     })
     .await
     .ok();
 
     let mut local_icon = None;
-    if let Some((mod_id, display_name, version, cache_file, data_url, metadata_warning)) = scanned {
+    if let Some((info, cache_file, data_url)) = scanned {
         local_icon = data_url;
         index.upsert(ContentIndexEntry {
             kind,
             file_name: file_name.to_string(),
             project_id: None,
             slug: None,
-            mod_id,
-            display_name,
-            version,
+            mod_id: info.mod_id,
+            display_name: info.display_name,
+            version: info.version,
             cached_size: size,
             icon_url: None,
             icon_cache_file: cache_file,
             icon_checked: true,
-            metadata_warning,
+            metadata_warning: info.metadata_warning,
             metadata_checked: true,
+            description: info.description,
+            depends_on: info.depends_on,
+            required_by_projects: Vec::new(),
+            optifine_features: info.optifine_features,
+            pack_min_format: info.pack_min_format,
+            pack_max_format: info.pack_max_format,
+            details_checked: true,
         });
         let _ = index.save_atomic(&index_path).await;
     }
 
     let indexed = index.find_by_file(kind, file_name);
-    parse_content_entry(file_name, kind, size, indexed, local_icon).ok_or_else(|| {
+    parse_content_entry(file_name, kind, size, indexed, local_icon, None).ok_or_else(|| {
         AppError::ContentError(format!("Failed to parse imported item '{file_name}'"))
     })
 }
@@ -1892,7 +2403,7 @@ pub async fn search_modrinth_catalog(
     offset: u32,
     sort: Option<&str>,
 ) -> AppResult<Vec<ModrinthSearchResult>> {
-    let installed_items = list_instance_content_internal(paths, profile_id, kind, false).await?;
+    let installed_items = list_instance_content_internal(paths, profile_id, kind, false, None).await?;
     let clean_query = normalize_modrinth_query(query);
     let sort_index = normalize_modrinth_sort(sort, "relevance");
     let offset_str = offset.to_string();
@@ -2025,7 +2536,7 @@ pub async fn get_dynamic_recommendations(
     offset: u32,
     sort: Option<&str>,
 ) -> AppResult<Vec<ModrinthSearchResult>> {
-    let installed_items = list_instance_content_internal(paths, profile_id, kind, false).await?;
+    let installed_items = list_instance_content_internal(paths, profile_id, kind, false, None).await?;
     let sort_index = normalize_modrinth_sort(sort, "downloads");
     let offset_str = offset.to_string();
 
@@ -2158,15 +2669,29 @@ struct ModrinthBatchProject {
     #[serde(default)]
     id: String,
     #[serde(default)]
+    slug: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
     icon_url: Option<String>,
 }
 
-/// Best-effort single batch lookup for Modrinth project icons (`https://cdn.modrinth.com/` only).
+#[derive(Debug, Clone)]
+struct ModrinthBatchProjectMeta {
+    slug: Option<String>,
+    title: Option<String>,
+    description: Option<String>,
+    icon_url: Option<String>,
+}
+
+/// Best-effort single batch lookup for Modrinth project metadata & icons (`https://cdn.modrinth.com/` only).
 /// Skips the network call entirely when `project_ids` is empty and never fails the installation.
-async fn fetch_modrinth_project_icons_batch(
+async fn fetch_modrinth_projects_meta_batch(
     client: &reqwest::Client,
     project_ids: &[String],
-) -> HashMap<String, String> {
+) -> HashMap<String, ModrinthBatchProjectMeta> {
     if project_ids.is_empty() {
         return HashMap::new();
     }
@@ -2193,9 +2718,17 @@ async fn fetch_modrinth_project_icons_batch(
         if proj.id.is_empty() {
             continue;
         }
-        if let Some(valid_url) = sanitize_modrinth_icon_url(proj.icon_url) {
-            map.insert(proj.id, valid_url);
-        }
+        map.insert(
+            proj.id,
+            ModrinthBatchProjectMeta {
+                slug: (!proj.slug.trim().is_empty()).then_some(proj.slug),
+                title: (!proj.title.trim().is_empty())
+                    .then_some(strip_mc_formatting_codes(&proj.title)),
+                description: (!proj.description.trim().is_empty())
+                    .then_some(strip_mc_formatting_codes(&proj.description)),
+                icon_url: sanitize_modrinth_icon_url(proj.icon_url),
+            },
+        );
     }
     map
 }
@@ -2249,6 +2782,7 @@ where
     let mut visited_projects: HashSet<String> = HashSet::new();
     let mut visited_versions: HashSet<String> = HashSet::new();
     let mut seen_filenames: HashSet<String> = HashSet::new();
+    let mut dep_parents: HashMap<String, Vec<String>> = HashMap::new();
     let mut resolved_count = 0_usize;
 
     while let Some(target) = queue.pop_front() {
@@ -2320,6 +2854,14 @@ where
                 )));
             }
             for req_dep in extract_required_dependencies(&version.dependencies) {
+                if !version.project_id.is_empty() {
+                    if let PendingModrinthTarget::Project { ref slug_or_id, .. } = req_dep {
+                        let parents = dep_parents.entry(slug_or_id.clone()).or_default();
+                        if !parents.contains(&version.project_id) {
+                            parents.push(version.project_id.clone());
+                        }
+                    }
+                }
                 queue.push_back(req_dep);
             }
         }
@@ -2340,6 +2882,9 @@ where
 
         let pid_opt = (!version.project_id.is_empty()).then_some(version.project_id.as_str());
         let old_files = index.find_existing_files_for_project(kind, pid_opt, known_slug.as_deref());
+        let required_by_projects = pid_opt
+            .and_then(|pid| dep_parents.get(pid).cloned())
+            .unwrap_or_default();
 
         pending_updates.push((
             ContentIndexEntry {
@@ -2357,6 +2902,13 @@ where
                 icon_checked: false,
                 metadata_warning: None,
                 metadata_checked: false,
+                description: None,
+                depends_on: Vec::new(),
+                required_by_projects,
+                optifine_features: Vec::new(),
+                pack_min_format: None,
+                pack_max_format: None,
+                details_checked: false,
             },
             old_files,
         ));
@@ -2381,27 +2933,48 @@ where
     // Download & verify first — only delete older versions AFTER download succeeds
     verify_and_download_all(client, artifacts, &paths.integrity_index_path(), on_progress).await?;
 
-    // Single best-effort batch lookup for Modrinth project icons (skips if no project IDs)
+    // Single best-effort batch lookup for Modrinth project metadata, real dependency titles & icons
     let mut batch_ids: Vec<String> = Vec::new();
     let mut seen_batch_ids: HashSet<String> = HashSet::new();
     for (entry, _) in &pending_updates {
         if let Some(pid) = entry.project_id.as_deref().filter(|s| !s.is_empty()) {
+            let needs_label = entry
+                .display_name
+                .as_deref()
+                .is_some_and(|n| n.starts_with("Dependency (") || n.starts_with("Required ("));
             let already_has_icon = index
                 .find_by_file(kind, &entry.file_name)
                 .and_then(|e| e.icon_url.as_deref())
                 .is_some_and(|u| u.starts_with(MODRINTH_CDN_PREFIX));
-            if !already_has_icon && seen_batch_ids.insert(pid.to_string()) {
+            if (needs_label || !already_has_icon) && seen_batch_ids.insert(pid.to_string()) {
                 batch_ids.push(pid.to_string());
             }
         }
     }
-    let project_icons = fetch_modrinth_project_icons_batch(client, &batch_ids).await;
+    let project_meta = fetch_modrinth_projects_meta_batch(client, &batch_ids).await;
     let icons_dir = paths.instance_content_icons_dir(profile_id);
 
     for (mut entry, old_files) in pending_updates {
         if let Some(pid) = entry.project_id.as_deref() {
-            if let Some(url) = project_icons.get(pid) {
-                entry.icon_url = Some(url.clone());
+            if let Some(meta) = project_meta.get(pid) {
+                if let Some(ref url) = meta.icon_url {
+                    entry.icon_url = Some(url.clone());
+                }
+                if entry.slug.is_none() {
+                    entry.slug = meta.slug.clone();
+                }
+                if entry.description.is_none() {
+                    entry.description = meta.description.clone();
+                }
+                let is_generic_dep_label = entry
+                    .display_name
+                    .as_deref()
+                    .is_some_and(|n| n.starts_with("Dependency (") || n.starts_with("Required ("));
+                if is_generic_dep_label {
+                    if let Some(ref real_title) = meta.title {
+                        entry.display_name = Some(real_title.clone());
+                    }
+                }
             }
         }
         for old_name in old_files {
@@ -2494,6 +3067,761 @@ where
         on_progress,
     )
     .await
+}
+
+/// Strips raw HTML blocks (`<script>`, `<style>`) and HTML tags from Modrinth project body text,
+/// preserving readable Markdown/plain text and disallowing non-HTTPS links.
+#[must_use]
+pub fn sanitize_modrinth_body_html(raw: &str) -> String {
+    let mut cleaned = raw.to_string();
+    for tag in ["script", "style", "iframe"] {
+        loop {
+            let lower = cleaned.to_lowercase();
+            let open_pat = format!("<{tag}");
+            let close_pat = format!("</{tag}>");
+            let Some(start) = lower.find(&open_pat) else {
+                break;
+            };
+            let end = lower[start..]
+                .find(&close_pat)
+                .map_or(cleaned.len(), |rel| start + rel + close_pat.len());
+            cleaned.replace_range(start..end, " ");
+        }
+    }
+
+    let mut out = String::with_capacity(cleaned.len());
+    let mut in_tag = false;
+    let mut tag_buf = String::new();
+    for ch in cleaned.chars() {
+        if ch == '<' {
+            in_tag = true;
+            tag_buf.clear();
+            continue;
+        }
+        if in_tag {
+            if ch == '>' {
+                in_tag = false;
+                let tag_low = tag_buf.trim().to_lowercase();
+                if tag_low.starts_with("br")
+                    || tag_low.starts_with("/p")
+                    || tag_low.starts_with("/div")
+                    || tag_low.starts_with("/li")
+                    || tag_low.starts_with("/h")
+                {
+                    out.push('\n');
+                }
+            } else {
+                tag_buf.push(ch);
+            }
+            continue;
+        }
+        out.push(ch);
+    }
+
+    let decoded = out
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&nbsp;", " ");
+
+    // Collapse excessive blank lines
+    let mut lines_out: Vec<String> = Vec::new();
+    let mut blank_run = 0_usize;
+    for line in decoded.lines() {
+        let trimmed = line.trim_end();
+        if trimmed.trim().is_empty() {
+            blank_run += 1;
+            if blank_run <= 1 && !lines_out.is_empty() {
+                lines_out.push(String::new());
+            }
+        } else {
+            blank_run = 0;
+            lines_out.push(trimmed.to_string());
+        }
+    }
+    lines_out.join("\n").trim().to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModrinthProjectDetails {
+    pub id: String,
+    pub slug: String,
+    pub title: String,
+    pub description: String,
+    pub body: String,
+    pub icon_url: Option<String>,
+    pub downloads: u64,
+    pub license: Option<String>,
+    pub project_url: String,
+    pub categories: Vec<String>,
+    pub client_side: String,
+    pub server_side: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ModrinthProjectDetailApi {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    slug: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    icon_url: Option<String>,
+    #[serde(default)]
+    downloads: u64,
+    #[serde(default)]
+    license: Option<ModrinthLicenseApi>,
+    #[serde(default)]
+    project_type: String,
+    #[serde(default)]
+    categories: Vec<String>,
+    #[serde(default)]
+    client_side: String,
+    #[serde(default)]
+    server_side: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ModrinthLicenseApi {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    name: String,
+}
+
+pub async fn get_modrinth_project_details(
+    client: &reqwest::Client,
+    slug_or_id: &str,
+) -> AppResult<ModrinthProjectDetails> {
+    let trimmed = slug_or_id.trim();
+    if trimmed.is_empty()
+        || !trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(AppError::ContentError(
+            "Identificador de proyecto Modrinth no válido.".to_string(),
+        ));
+    }
+
+    let url = format!("https://api.modrinth.com/v2/project/{trimmed}");
+    let api: ModrinthProjectDetailApi = client
+        .get(&url)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+
+    let type_seg = match api.project_type.as_str() {
+        "resourcepack" => "resourcepack",
+        "shader" => "shader",
+        _ => "mod",
+    };
+    let project_url = format!("https://modrinth.com/{type_seg}/{}", api.slug);
+    let license = api.license.and_then(|l| {
+        if !l.name.trim().is_empty() {
+            Some(l.name)
+        } else if !l.id.trim().is_empty() {
+            Some(l.id)
+        } else {
+            None
+        }
+    });
+
+    Ok(ModrinthProjectDetails {
+        id: api.id,
+        slug: api.slug,
+        title: strip_mc_formatting_codes(&api.title),
+        description: strip_mc_formatting_codes(&api.description),
+        body: sanitize_modrinth_body_html(&api.body),
+        icon_url: sanitize_modrinth_icon_url(api.icon_url),
+        downloads: api.downloads,
+        license,
+        project_url,
+        categories: api.categories,
+        client_side: api.client_side,
+        server_side: api.server_side,
+    })
+}
+
+/// Adapts a Resource Pack's `pack.mcmeta` format range to include `target_mc_version`,
+/// creating a `.bak` backup of the original `.zip` before rewriting atomically.
+pub async fn adapt_resource_pack_format(
+    paths: &LauncherPaths,
+    profile_id: &str,
+    file_name: &str,
+    target_mc_version: &str,
+) -> AppResult<String> {
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+
+    validate_profile_id(profile_id)?;
+    validate_file_name(file_name)?;
+    if is_internal_launcher_file(ContentKind::ResourcePack, file_name) {
+        return Err(AppError::ContentError(
+            "No se puede modificar el paquete interno de skin.".to_string(),
+        ));
+    }
+
+    let target_fmt = mc_version_to_resource_pack_format(target_mc_version).ok_or_else(|| {
+        AppError::ContentError(format!(
+            "No se conoce el pack_format para Minecraft {target_mc_version}."
+        ))
+    })?;
+
+    let dir = paths.instance_resourcepacks_dir(profile_id);
+    let zip_path = dir.join(file_name);
+    if !tokio::fs::try_exists(&zip_path).await? {
+        return Err(AppError::ContentError(format!(
+            "No se encontró el archivo '{file_name}'."
+        )));
+    }
+
+    let backup_name = {
+        let simple_bak = format!("{file_name}.bak");
+        if tokio::fs::try_exists(dir.join(&simple_bak)).await.unwrap_or(false) {
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            format!("{file_name}.{ts}.bak")
+        } else {
+            simple_bak
+        }
+    };
+    let backup_path = dir.join(&backup_name);
+    tokio::fs::copy(&zip_path, &backup_path).await?;
+
+    let zip_path_clone = zip_path.clone();
+    tokio::task::spawn_blocking(move || -> AppResult<()> {
+        let src_file = File::open(&zip_path_clone)?;
+        let mut archive = zip::ZipArchive::new(src_file)
+            .map_err(|err| AppError::ContentError(format!("ZIP inválido: {err}")))?;
+
+        let tmp_path = zip_path_clone.with_extension("zip.tmp");
+        let dst_file = File::create(&tmp_path)?;
+        let mut writer = zip::ZipWriter::new(dst_file);
+        let mut patched_mcmeta = false;
+
+        for idx in 0..archive.len() {
+            let entry = archive.by_index(idx).map_err(|err| {
+                AppError::ContentError(format!("Error leyendo entrada ZIP: {err}"))
+            })?;
+            let entry_name = entry.name().to_string();
+
+            if entry_name == "pack.mcmeta" {
+                let mut bytes = Vec::new();
+                entry
+                    .take((MAX_PACK_MCMETA_BYTES + 1) as u64)
+                    .read_to_end(&mut bytes)?;
+                let clean = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
+                let mut json_val: serde_json::Value = serde_json::from_slice(clean).map_err(|err| {
+                    AppError::ContentError(format!("pack.mcmeta tiene JSON corrupto: {err}"))
+                })?;
+
+                let Some(pack_obj) = json_val
+                    .as_object_mut()
+                    .and_then(|o| o.get_mut("pack"))
+                    .and_then(serde_json::Value::as_object_mut)
+                else {
+                    return Err(AppError::ContentError(
+                        "pack.mcmeta no contiene un objeto \"pack\" válido.".to_string(),
+                    ));
+                };
+
+                let (existing_min, existing_max) = parse_pack_format_range(pack_obj);
+                let new_min = existing_min.map_or(target_fmt, |m| m.min(target_fmt));
+                let new_max = existing_max.map_or(target_fmt, |m| m.max(target_fmt));
+
+                pack_obj.insert("pack_format".to_string(), serde_json::json!(target_fmt));
+                pack_obj.insert(
+                    "supported_formats".to_string(),
+                    serde_json::json!([new_min, new_max]),
+                );
+                pack_obj.insert("min_format".to_string(), serde_json::json!(new_min));
+                pack_obj.insert("max_format".to_string(), serde_json::json!(new_max));
+
+                let serialized = serde_json::to_vec_pretty(&json_val)?;
+                let opts = SimpleFileOptions::default()
+                    .compression_method(zip::CompressionMethod::Deflated);
+                writer.start_file("pack.mcmeta", opts)?;
+                writer.write_all(&serialized)?;
+                patched_mcmeta = true;
+            } else {
+                writer.raw_copy_file(entry).map_err(|err| {
+                    AppError::ContentError(format!("Error copiando entrada ZIP '{entry_name}': {err}"))
+                })?;
+            }
+        }
+
+        writer.finish()?;
+
+        if !patched_mcmeta {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(AppError::ContentError(
+                "El archivo ZIP no contiene pack.mcmeta en la raíz.".to_string(),
+            ));
+        }
+
+        if std::fs::rename(&tmp_path, &zip_path_clone).is_err() {
+            let _ = std::fs::remove_file(&zip_path_clone);
+            std::fs::rename(&tmp_path, &zip_path_clone)?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|err| AppError::ContentError(format!("Error adaptando pack.mcmeta: {err}")))??;
+
+    // Force re-inspection on next list
+    let index_path = paths.instance_content_index_path(profile_id);
+    let mut index = InstanceContentIndex::load(&index_path).await;
+    if let Some(entry) = index
+        .entries
+        .iter_mut()
+        .find(|e| e.kind == ContentKind::ResourcePack && e.file_name == file_name)
+    {
+        entry.details_checked = false;
+        entry.cached_size = 0;
+        let _ = index.save_atomic(&index_path).await;
+    }
+
+    Ok(backup_name)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CrossInstanceItem {
+    pub kind: ContentKind,
+    pub file_name: String,
+    pub display_name: String,
+    pub version: Option<String>,
+    pub mod_id: Option<String>,
+    pub slug: Option<String>,
+    pub project_id: Option<String>,
+    pub icon_url: Option<String>,
+    pub already_installed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CrossInstanceImportSelection {
+    pub kind: ContentKind,
+    pub file_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CrossInstanceImportResult {
+    pub installed: Vec<String>,
+    pub copied_local: Vec<String>,
+    pub incompatible: Vec<String>,
+    pub skipped_existing: usize,
+}
+
+pub async fn preview_cross_instance_content(
+    paths: &LauncherPaths,
+    source_profile_id: &str,
+    target_profile_id: &str,
+) -> AppResult<Vec<CrossInstanceItem>> {
+    validate_profile_id(source_profile_id)?;
+    validate_profile_id(target_profile_id)?;
+
+    let mut out = Vec::new();
+    for kind in [ContentKind::Mod, ContentKind::ResourcePack, ContentKind::Shader] {
+        let src_items =
+            list_instance_content_internal(paths, source_profile_id, kind, true, None).await?;
+        let dst_items =
+            list_instance_content_internal(paths, target_profile_id, kind, false, None).await?;
+
+        for item in src_items {
+            let slug_or_name = item
+                .slug
+                .as_deref()
+                .or(item.mod_id.as_deref())
+                .unwrap_or(&item.file_name);
+            let already_installed = dst_items.iter().any(|d| d.file_name == item.file_name)
+                || is_project_installed(item.project_id.as_deref(), slug_or_name, &dst_items);
+
+            out.push(CrossInstanceItem {
+                kind,
+                file_name: item.file_name,
+                display_name: item.display_name,
+                version: item.version,
+                mod_id: item.mod_id,
+                slug: item.slug,
+                project_id: item.project_id,
+                icon_url: item.icon_url,
+                already_installed,
+            });
+        }
+    }
+
+    Ok(out)
+}
+
+#[derive(Debug, Deserialize)]
+struct ModrinthVersionFileLookup {
+    #[serde(default)]
+    project_id: String,
+}
+
+async fn lookup_modrinth_projects_by_sha1(
+    client: &reqwest::Client,
+    hashes: &[String],
+) -> HashMap<String, String> {
+    if hashes.is_empty() {
+        return HashMap::new();
+    }
+    let body = serde_json::json!({
+        "hashes": hashes,
+        "algorithm": "sha1"
+    });
+    let Ok(resp) = client
+        .post("https://api.modrinth.com/v2/version_files")
+        .json(&body)
+        .send()
+        .await
+    else {
+        return HashMap::new();
+    };
+    if !resp.status().is_success() {
+        return HashMap::new();
+    }
+    let Ok(map) = resp
+        .json::<HashMap<String, ModrinthVersionFileLookup>>()
+        .await
+    else {
+        return HashMap::new();
+    };
+    map.into_iter()
+        .filter(|(_, v)| !v.project_id.is_empty())
+        .map(|(h, v)| (h.to_lowercase(), v.project_id))
+        .collect()
+}
+
+fn sha1_file_blocking(path: &Path) -> Option<String> {
+    let mut file = File::open(path).ok()?;
+    let mut hasher = Sha1::new();
+    let mut buf = [0_u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Some(hex::encode(hasher.finalize()))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn import_from_instance_smart<F>(
+    client: &reqwest::Client,
+    paths: &LauncherPaths,
+    source_profile_id: &str,
+    target_profile_id: &str,
+    target_mc_version: &str,
+    target_loader: &str,
+    selections: Vec<CrossInstanceImportSelection>,
+    on_progress: F,
+) -> AppResult<CrossInstanceImportResult>
+where
+    F: Fn(DownloadProgress) + Send + Sync + Clone + 'static,
+{
+    validate_profile_id(source_profile_id)?;
+    validate_profile_id(target_profile_id)?;
+
+    let src_index =
+        InstanceContentIndex::load(&paths.instance_content_index_path(source_profile_id)).await;
+    let mut result = CrossInstanceImportResult {
+        installed: Vec::new(),
+        copied_local: Vec::new(),
+        incompatible: Vec::new(),
+        skipped_existing: 0,
+    };
+
+    // Group existing items in target by kind
+    let mut dst_by_kind: HashMap<ContentKind, Vec<ContentItem>> = HashMap::new();
+    for kind in [ContentKind::Mod, ContentKind::ResourcePack, ContentKind::Shader] {
+        let items =
+            list_instance_content_internal(paths, target_profile_id, kind, false, None).await?;
+        dst_by_kind.insert(kind, items);
+    }
+
+    // Collect items needing SHA-1 resolution (no project_id and no slug)
+    let mut need_sha1: Vec<(usize, PathBuf)> = Vec::new();
+    struct ResolvedSelection {
+        kind: ContentKind,
+        display_name: String,
+        source_path: PathBuf,
+        project_id: Option<String>,
+        slug: Option<String>,
+    }
+
+    let mut items_to_process: Vec<ResolvedSelection> = Vec::new();
+    for sel in selections {
+        validate_file_name(&sel.file_name)?;
+        if is_internal_launcher_file(sel.kind, &sel.file_name) {
+            continue;
+        }
+        let source_path = content_dir(paths, source_profile_id, sel.kind).join(&sel.file_name);
+        if !tokio::fs::try_exists(&source_path).await.unwrap_or(false) {
+            continue;
+        }
+        let indexed = src_index.find_by_file(sel.kind, &sel.file_name);
+        let display_name = indexed
+            .and_then(|e| e.display_name.clone())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| sel.file_name.clone());
+        let project_id = indexed.and_then(|e| e.project_id.clone());
+        let slug = indexed.and_then(|e| e.slug.clone());
+        let mod_id = indexed.and_then(|e| e.mod_id.clone());
+
+        if let Some(dst_list) = dst_by_kind.get(&sel.kind) {
+            let slug_or_name = slug
+                .as_deref()
+                .or(mod_id.as_deref())
+                .unwrap_or(&sel.file_name);
+            if dst_list.iter().any(|d| d.file_name == sel.file_name)
+                || is_project_installed(project_id.as_deref(), slug_or_name, dst_list)
+            {
+                result.skipped_existing += 1;
+                continue;
+            }
+        }
+
+        let idx = items_to_process.len();
+        if project_id.is_none() && slug.is_none() {
+            need_sha1.push((idx, source_path.clone()));
+        }
+        items_to_process.push(ResolvedSelection {
+            kind: sel.kind,
+            display_name,
+            source_path,
+            project_id,
+            slug,
+        });
+    }
+
+    // Step B: Batch SHA-1 lookup on Modrinth for manually imported files
+    if !need_sha1.is_empty() {
+        on_progress(DownloadProgress {
+            phase: "Identificando archivos en Modrinth...".to_string(),
+            completed_files: 0,
+            total_files: need_sha1.len(),
+            bytes_downloaded: 0,
+            current_file: "Calculando firmas...".to_string(),
+            fast_path_hits: 0,
+        });
+        let hashed: Vec<(usize, String)> = tokio::task::spawn_blocking(move || {
+            need_sha1
+                .into_iter()
+                .filter_map(|(idx, p)| Some((idx, sha1_file_blocking(&p)?)))
+                .collect()
+        })
+        .await
+        .unwrap_or_default();
+
+        let hash_list: Vec<String> = hashed.iter().map(|(_, h)| h.clone()).collect();
+        let pid_map = lookup_modrinth_projects_by_sha1(client, &hash_list).await;
+        for (idx, h) in hashed {
+            if let Some(pid) = pid_map.get(&h) {
+                if let Some(item) = items_to_process.get_mut(idx) {
+                    item.project_id = Some(pid.clone());
+                }
+            }
+        }
+    }
+
+    let loader_norm = if target_loader == "neo_forge" {
+        "neoforge"
+    } else {
+        target_loader
+    };
+
+    // Resolve each item: Modrinth compatible version first, then safe fallback by ContentKind
+    let mut modrinth_targets_by_kind: HashMap<ContentKind, Vec<(String, String)>> = HashMap::new();
+    let mut local_fallbacks: Vec<(ContentKind, String, PathBuf)> = Vec::new();
+
+    for item in items_to_process {
+        if item.kind == ContentKind::Mod && loader_norm == "vanilla" {
+            result.incompatible.push(format!(
+                "{} (instancia Vanilla no soporta mods)",
+                item.display_name
+            ));
+            continue;
+        }
+
+        let target_key = item
+            .project_id
+            .clone()
+            .or_else(|| item.slug.clone());
+
+        if let Some(slug_or_id) = target_key {
+            let versions = fetch_modrinth_project_versions(
+                client,
+                &slug_or_id,
+                target_mc_version,
+                loader_norm,
+                item.kind,
+            )
+            .await
+            .unwrap_or_default();
+
+            if !versions.is_empty() {
+                modrinth_targets_by_kind
+                    .entry(item.kind)
+                    .or_default()
+                    .push((slug_or_id, item.display_name));
+                continue;
+            }
+        }
+
+        // Step C: Safe fallback
+        match item.kind {
+            ContentKind::Shader | ContentKind::ResourcePack => {
+                local_fallbacks.push((item.kind, item.display_name, item.source_path));
+            }
+            ContentKind::Mod => {
+                result.incompatible.push(item.display_name);
+            }
+        }
+    }
+
+    for (kind, targets) in modrinth_targets_by_kind {
+        if targets.is_empty() {
+            continue;
+        }
+        let installed = install_modrinth_targets(
+            client,
+            paths,
+            target_profile_id,
+            target_mc_version,
+            target_loader,
+            kind,
+            targets,
+            on_progress.clone(),
+        )
+        .await?;
+        result.installed.extend(installed);
+    }
+
+    for (kind, display_name, src_path) in local_fallbacks {
+        if import_content_file_with_options(paths, target_profile_id, kind, &src_path, false)
+            .await
+            .is_ok()
+        {
+            result.copied_local.push(display_name);
+        }
+    }
+
+    Ok(result)
+}
+
+/// Collects unique Modrinth projects installed in OTHER instances that are not yet installed
+/// in `target_profile_id`, ready for 1-click install in the Recommendations tab.
+pub async fn get_other_instances_recommendations(
+    client: &reqwest::Client,
+    paths: &LauncherPaths,
+    target_profile_id: &str,
+    other_profile_ids: &[String],
+    kind: ContentKind,
+) -> AppResult<Vec<ModrinthSearchResult>> {
+    let target_installed =
+        list_instance_content_internal(paths, target_profile_id, kind, false, None).await?;
+    let mut candidate_ids: Vec<String> = Vec::new();
+    let mut seen_ids: HashSet<String> = HashSet::new();
+
+    for other_id in other_profile_ids {
+        if other_id == target_profile_id || validate_profile_id(other_id).is_err() {
+            continue;
+        }
+        let idx = InstanceContentIndex::load(&paths.instance_content_index_path(other_id)).await;
+        for entry in idx.entries {
+            if entry.kind != kind {
+                continue;
+            }
+            let Some(pid) = entry.project_id.as_deref().filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            let slug_or_name = entry
+                .slug
+                .as_deref()
+                .or(entry.mod_id.as_deref())
+                .unwrap_or(&entry.file_name);
+            if is_project_installed(Some(pid), slug_or_name, &target_installed) {
+                continue;
+            }
+            if seen_ids.insert(pid.to_string()) {
+                candidate_ids.push(pid.to_string());
+            }
+            if candidate_ids.len() >= 20 {
+                break;
+            }
+        }
+    }
+
+    if candidate_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let Ok(ids_json) = serde_json::to_string(&candidate_ids) else {
+        return Ok(Vec::new());
+    };
+    let resp = client
+        .get("https://api.modrinth.com/v2/projects")
+        .query(&[("ids", ids_json.as_str())])
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        return Ok(Vec::new());
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct BatchFullProject {
+        #[serde(default)]
+        id: String,
+        #[serde(default)]
+        slug: String,
+        #[serde(default)]
+        title: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        icon_url: Option<String>,
+        #[serde(default)]
+        downloads: u64,
+        #[serde(default)]
+        categories: Vec<String>,
+    }
+
+    let projects: Vec<BatchFullProject> = resp.json().await.unwrap_or_default();
+    let mut results = Vec::new();
+    for p in projects {
+        if p.slug.is_empty() {
+            continue;
+        }
+        let pid_opt = (!p.id.is_empty()).then_some(p.id.as_str());
+        let installed = is_project_installed(pid_opt, &p.slug, &target_installed);
+        let perf_warn = compute_performance_warning(kind, &p.slug, &p.title, &p.categories);
+        results.push(ModrinthSearchResult {
+            slug: p.slug,
+            title: strip_mc_formatting_codes(&p.title),
+            description: strip_mc_formatting_codes(&p.description),
+            icon_url: sanitize_modrinth_icon_url(p.icon_url),
+            downloads: p.downloads,
+            categories: p.categories,
+            compatible: true,
+            compatibility_note: None,
+            installed,
+            kind,
+            performance_warning: perf_warn,
+        });
+    }
+    Ok(results)
 }
 
 #[cfg(test)]
@@ -2601,6 +3929,11 @@ mod tests {
                 project_id: Some("PtjYWJkn".to_string()),
                 icon_url: None,
                 metadata_warning: None,
+                description: None,
+                required_by: Vec::new(),
+                pack_compat_warning: None,
+                pack_can_adapt: false,
+                optifine_warning: None,
             },
             ContentItem {
                 file_name: "c2me-0.3.0-alpha.jar".to_string(),
@@ -2614,6 +3947,11 @@ mod tests {
                 project_id: None,
                 icon_url: None,
                 metadata_warning: None,
+                description: None,
+                required_by: Vec::new(),
+                pack_compat_warning: None,
+                pack_can_adapt: false,
+                optifine_warning: None,
             },
         ];
 
@@ -2673,6 +4011,13 @@ mod tests {
             icon_checked: false,
             metadata_warning: None,
             metadata_checked: false,
+            description: None,
+            depends_on: Vec::new(),
+            required_by_projects: Vec::new(),
+            optifine_features: Vec::new(),
+            pack_min_format: None,
+            pack_max_format: None,
+            details_checked: false,
         });
         idx.upsert(ContentIndexEntry {
             kind: ContentKind::Mod,
@@ -2688,6 +4033,13 @@ mod tests {
             icon_checked: false,
             metadata_warning: None,
             metadata_checked: false,
+            description: None,
+            depends_on: Vec::new(),
+            required_by_projects: Vec::new(),
+            optifine_features: Vec::new(),
+            pack_min_format: None,
+            pack_max_format: None,
+            details_checked: false,
         });
 
         let active_map: HashMap<String, String> = idx.active_project_map(ContentKind::Mod);
@@ -2761,6 +4113,13 @@ mod tests {
             icon_checked: true,
             metadata_warning: None,
             metadata_checked: true,
+            description: None,
+            depends_on: Vec::new(),
+            required_by_projects: Vec::new(),
+            optifine_features: Vec::new(),
+            pack_min_format: None,
+            pack_max_format: None,
+            details_checked: true,
         });
         idx.save_atomic(&index_path).await?;
 
@@ -3381,5 +4740,186 @@ mandatory=true
 
         let _ = tokio::fs::remove_dir_all(&tmp).await;
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_mod_required_by_with_fabric_alias_and_forge_dependencies()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+
+        let tmp = std::env::temp_dir().join(format!(
+            "vexel-req-by-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let paths = LauncherPaths::with_root(tmp.clone());
+        paths.ensure_instance_dirs("dep-prof").await?;
+        let mods_dir = paths.instance_mods_dir("dep-prof");
+
+        // Fabric API mod
+        {
+            let file = std::fs::File::create(mods_dir.join("fabric-api-0.110.jar"))?;
+            let mut w = zip::ZipWriter::new(file);
+            w.start_file("fabric.mod.json", SimpleFileOptions::default())?;
+            w.write_all(
+                br#"{"schemaVersion":1,"id":"fabric-api","name":"Fabric API","version":"0.110","description":"Core hooks for Fabric"}"#,
+            )?;
+            w.finish()?;
+        }
+
+        // Bobby depends on "fabric" alias (must normalize to fabric-api)
+        {
+            let file = std::fs::File::create(mods_dir.join("bobby-5.2.jar"))?;
+            let mut w = zip::ZipWriter::new(file);
+            w.start_file("fabric.mod.json", SimpleFileOptions::default())?;
+            w.write_all(
+                br#"{"schemaVersion":1,"id":"bobby","name":"Bobby","version":"5.2","description":"View distance beyond server limit","depends":{"fabric":"*","minecraft":"1.21.11"}}"#,
+            )?;
+            w.finish()?;
+        }
+
+        // Forge-style mod depending on another mod via [[dependencies.*]]
+        {
+            let file = std::fs::File::create(mods_dir.join("oculus-1.7.jar"))?;
+            let mut w = zip::ZipWriter::new(file);
+            w.start_file("META-INF/mods.toml", SimpleFileOptions::default())?;
+            w.write_all(
+                br#"
+[[mods]]
+modId="oculus"
+displayName="Oculus"
+version="1.7"
+description="Shader loader"
+
+[[dependencies.oculus]]
+modId="fabric-api"
+mandatory=true
+"#,
+            )?;
+            w.finish()?;
+        }
+
+        let mods = super::list_instance_content(&paths, "dep-prof", ContentKind::Mod).await?;
+        let fabric_api = mods
+            .iter()
+            .find(|m| m.mod_id.as_deref() == Some("fabric-api"))
+            .ok_or("fabric-api missing")?;
+        assert_eq!(fabric_api.description.as_deref(), Some("Core hooks for Fabric"));
+        assert!(fabric_api.required_by.contains(&"Bobby".to_string()));
+        assert!(fabric_api.required_by.contains(&"Oculus".to_string()));
+
+        let _ = tokio::fs::remove_dir_all(&tmp).await;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_resource_pack_scanner_optifine_format_adapt_and_skin_exclusion()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+
+        let tmp = std::env::temp_dir().join(format!(
+            "vexel-rp-scan-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let paths = LauncherPaths::with_root(tmp.clone());
+        paths.ensure_instance_dirs("rp-prof").await?;
+        let rp_dir = paths.instance_resourcepacks_dir("rp-prof");
+
+        // 1. Internal _launcher_skin.zip must be excluded from listing
+        {
+            let file = std::fs::File::create(rp_dir.join("_launcher_skin.zip"))?;
+            let mut w = zip::ZipWriter::new(file);
+            w.start_file("pack.mcmeta", SimpleFileOptions::default())?;
+            w.write_all(br#"{"pack":{"pack_format":34,"description":"Internal"}}"#)?;
+            w.finish()?;
+        }
+
+        // 2. OptiFine fullbright pack + §8 formatting codes
+        {
+            let file = std::fs::File::create(rp_dir.join("FullBright §8v2.zip"))?;
+            let mut w = zip::ZipWriter::new(file);
+            w.start_file("pack.mcmeta", SimpleFileOptions::default())?;
+            w.write_all(r#"{"pack":{"pack_format":15,"description":"§aFullbright §7Pack"}}"#.as_bytes())?;
+            w.start_file("assets/minecraft/optifine/lightmap/world0.png", SimpleFileOptions::default())?;
+            w.write_all(b"dummy")?;
+            w.finish()?;
+        }
+
+        // 3. Outdated simple texture pack (format 22 = 1.20.4)
+        {
+            let file = std::fs::File::create(rp_dir.join("lower_shield.zip"))?;
+            let mut w = zip::ZipWriter::new(file);
+            w.start_file("pack.mcmeta", SimpleFileOptions::default())?;
+            w.write_all(br#"{"pack":{"pack_format":22,"description":"Lower Shield"}}"#)?;
+            w.start_file("assets/minecraft/models/item/shield.json", SimpleFileOptions::default())?;
+            w.write_all(b"{}")?;
+            w.finish()?;
+        }
+
+        let packs = super::list_instance_content_for_version(
+            &paths,
+            "rp-prof",
+            ContentKind::ResourcePack,
+            Some("1.21.11"),
+        )
+        .await?;
+        assert_eq!(packs.len(), 2);
+        assert!(packs.iter().all(|p| p.file_name != "_launcher_skin.zip"));
+
+        let fb = packs
+            .iter()
+            .find(|p| p.file_name.starts_with("FullBright"))
+            .ok_or("FullBright missing")?;
+        assert_eq!(fb.display_name, "FullBright v2");
+        assert_eq!(fb.description.as_deref(), Some("Fullbright Pack"));
+        assert!(fb.optifine_warning.is_some());
+        assert!(fb.pack_compat_warning.is_some());
+
+        let ls = packs
+            .iter()
+            .find(|p| p.file_name == "lower_shield.zip")
+            .ok_or("lower_shield missing")?;
+        assert!(ls.pack_compat_warning.is_some());
+        assert!(ls.pack_can_adapt);
+
+        // Adapt lower_shield.zip to 1.21.11 and verify .bak is created and warning clears
+        let bak_name = super::adapt_resource_pack_format(
+            &paths,
+            "rp-prof",
+            "lower_shield.zip",
+            "1.21.11",
+        )
+        .await?;
+        assert_eq!(bak_name, "lower_shield.zip.bak");
+        assert!(rp_dir.join("lower_shield.zip.bak").exists());
+
+        let after = super::list_instance_content_for_version(
+            &paths,
+            "rp-prof",
+            ContentKind::ResourcePack,
+            Some("1.21.11"),
+        )
+        .await?;
+        let ls_after = after
+            .iter()
+            .find(|p| p.file_name == "lower_shield.zip")
+            .ok_or("lower_shield missing after adapt")?;
+        assert!(ls_after.pack_compat_warning.is_none());
+        assert!(!ls_after.pack_can_adapt);
+
+        let _ = tokio::fs::remove_dir_all(&tmp).await;
+        Ok(())
+    }
+
+    #[test]
+    fn test_sanitize_modrinth_body_html_strips_raw_tags_and_scripts() {
+        let raw = "<p>Hola <b>mundo</b></p><script>alert(1)</script><br/><a href=\"https://modrinth.com\">Modrinth</a>";
+        let clean = super::sanitize_modrinth_body_html(raw);
+        assert!(!clean.contains("<script"));
+        assert!(!clean.contains("alert(1)"));
+        assert!(!clean.contains("<b>"));
+        assert!(clean.contains("Hola mundo"));
+        assert!(clean.contains("Modrinth"));
     }
 }

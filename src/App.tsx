@@ -589,7 +589,7 @@ export function App() {
       .getSnapshot()
       .map((l) => `[${formatLocalHms(l.timestamp_ms)}] ${l.line}`)
       .join("\n");
-    const report = `=== Vexel Launcher v1.1.0 — Reporte de Diagnóstico ===\n${lines || "Sin líneas de registro."}`;
+    const report = `=== Vexel Launcher v1.1.1 — Reporte de Diagnóstico ===\n${lines || "Sin líneas de registro."}`;
     try {
       await navigator.clipboard.writeText(report);
       setCopiedLogs(true);
@@ -1163,6 +1163,7 @@ export function App() {
               {activeView === "content" && (
                 <ContentManagerPanel
                   profile={selectedProfile}
+                  allProfiles={bootstrap.config.profiles}
                   onUpdateProfile={handleSaveProfile}
                   onListContent={handleListContent}
                   onGetOptimizationStack={handleGetOptimizationStack}

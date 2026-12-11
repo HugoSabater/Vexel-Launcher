@@ -1,10 +1,10 @@
-# Vexel Launcher (`v1.1.0`)
+# Vexel Launcher (`v1.1.1`)
 
-[![Release](https://img.shields.io/badge/Release-v1.1.0-10b981?style=flat-square)](./CHANGELOG.md)
+[![Release](https://img.shields.io/badge/Release-v1.1.1-10b981?style=flat-square)](./CHANGELOG.md)
 [![Rust](https://img.shields.io/badge/Rust-2021%20Edition-f97316?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-38bdf8?style=flat-square&logo=tauri&logoColor=white)](https://v2.tauri.app/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](./LICENSE)
-[![Platform: Windows](https://img.shields.io/badge/Platform-Windows%20x64-0ea5e9?style=flat-square&logo=windows&logoColor=white)](https://github.com/HugoSabater/mc-launcher-rust)
+[![Platform: Windows](https://img.shields.io/badge/Platform-Windows%20x64-0ea5e9?style=flat-square&logo=windows&logoColor=white)](https://github.com/HugoSabater/Vexel-Launcher)
 
 **Vexel Launcher** es un launcher ligero, rápido y modular para **Minecraft** construido con **Rust + Tauri v2 + React 19**, diseñado para arranques repetidos en menos de 1 segundo, perfiles completamente aislados y optimización automática pensada tanto para portátiles con iGPU como para equipos de escritorio.
 
@@ -21,12 +21,12 @@
 - **Centralizador de Controles y Juego (estilo Minecraft):** Configura los 10 canales de audio, FOV, sensibilidad (precisión al 1%) y asignación interactiva de teclas una sola vez, con aplicación automática en nuevas instancias y backups `.bak` sin tocar gráficos ni resource packs.
 - **Gestor de Mods, Resource Packs y Shaders (Modrinth v2):**
   - **Pack de FPS dinámico por loader y versión:** instala automáticamente el stack verificado para **Fabric (`1.16.5 – 1.21.x`)**, **Forge (`1.16.5 – 1.20.1+`)** y **NeoForge (`1.20.4 – 1.21.x+`)** con resolución recursiva de dependencias y control de incompatibilidades.
-  - Presets adaptativos para **C2ME**, **Bobby** y **Distant Horizons**, lectura nativa de `fabric.mod.json`, **`META-INF/neoforge.mods.toml`** y **`META-INF/mods.toml` + `logoFile`**, miniaturas locales extraídas de `.jar`/`.zip`, auto-clasificación inteligente de `.zip` arrastrados (*shaders* vs *resource packs*) y detector de `pack.mcmeta` corrupto.
+  - Presets adaptativos para **C2ME**, **Bobby** y **Distant Horizons**, sincronización inteligente entre instancias (*"Traer de otra instancia"* con resolución por Modrinth/SHA-1), descripciones seleccionables con vista de detalle y trazabilidad **`Requerido por: X`**, lectura nativa de `fabric.mod.json`, **`META-INF/neoforge.mods.toml`** y **`META-INF/mods.toml` + `logoFile`**, escáner de Resource Packs (detector OptiFine, `pack_format` y adaptación segura con `.bak`), miniaturas locales extraídas de `.jar`/`.zip` y auto-clasificación inteligente de `.zip`.
 - **Optimización real de Java, CPU y Worldgen:**
   - Descarga automática bajo demanda de **Java 8 / 17 / 21** (Eclipse Adoptium) aislado dentro del launcher sin tocar el sistema.
   - Flags JVM automáticos (**Generational ZGC** en Java 21+ con soporte Java 23+ o **Aikar's G1GC** como fallback), prioridad de proceso Win32 (`SetPriorityClass`), preferencia automática de GPU de alto rendimiento en Windows y modos de lanzamiento (`keep_open`, `hide_and_restore`, `close` desacoplado).
   - Presupuestos equilibrados de hilos para **C2ME**, **Sodium** (`chunk_build_defer_mode: "ONE_FRAME"`) y **Distant Horizons**, más botón **"Aplicar ajustes óptimos ahora"** con copias de seguridad automáticas `.bak`.
-- **Visor 3D interactivo y Skin offline:** Renderizado WebGL 3D (`skinview3d`) pausado automáticamente mientras juegas, nametag estilo Vanilla editable al clic y sincronización local de skin in-game.
+- **Visor 3D interactivo, Skin offline y `/skin url` para servidores:** Renderizado WebGL 3D (`skinview3d`) pausado automáticamente mientras juegas, nametag estilo Vanilla editable al clic, sincronización local de skin in-game y generador 1-clic de comando `/skin url` (SkinsRestorer / MineSkin con caché SHA-1).
 
 ---
 

@@ -88,6 +88,56 @@ export interface ContentItem {
   project_id?: string | null;
   icon_url?: string | null;
   metadata_warning?: string | null;
+  description?: string | null;
+  required_by?: string[];
+  pack_compat_warning?: string | null;
+  pack_can_adapt?: boolean;
+  optifine_warning?: string | null;
+}
+
+export interface ModrinthProjectDetails {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  body: string;
+  icon_url: string | null;
+  downloads: number;
+  license: string | null;
+  project_url: string;
+  categories: string[];
+  client_side: string;
+  server_side: string;
+}
+
+export interface CrossInstanceItem {
+  kind: ContentKind;
+  file_name: string;
+  display_name: string;
+  version: string | null;
+  mod_id: string | null;
+  slug: string | null;
+  project_id: string | null;
+  icon_url: string | null;
+  already_installed: boolean;
+}
+
+export interface CrossInstanceImportSelection {
+  kind: ContentKind;
+  file_name: string;
+}
+
+export interface CrossInstanceImportResult {
+  installed: string[];
+  copied_local: string[];
+  incompatible: string[];
+  skipped_existing: number;
+}
+
+export interface ServerSkinCommandResult {
+  command: string;
+  texture_url: string;
+  from_cache: boolean;
 }
 
 export interface ModrinthSearchResult {
