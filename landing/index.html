@@ -6,10 +6,11 @@
     <title>Vexel Launcher — Minecraft a velocidad nativa en Rust</title>
     <meta
       name="description"
-      content="Launcher ligero y ultrarrápido para Minecraft escrito en Rust y Tauri v2. Soporta Vanilla, Fabric, Forge y NeoForge, modpacks .mrpack, controles centralizados y optimización real para portátiles e iGPU."
+      content="Launcher nativo de 4.11 MiB para Minecraft escrito en Rust y Tauri v2, sin anuncios ni telemetría. Vanilla, Fabric, Forge y NeoForge, Modrinth integrado, sincronización entre instancias, .mrpack y rendimiento preafinado para portátiles e iGPU."
     />
     <meta name="theme-color" content="#07090D" />
     <link rel="icon" type="image/png" href="/Vexel-Launcher/icon.png" />
+    <link rel="preconnect" href="https://api.github.com" crossorigin />
 
     <!-- Open Graph -->
     <meta property="og:type" content="website" />
@@ -24,7 +25,7 @@
     />
     <meta
       property="og:description"
-      content="Instalador de 4.02 MiB en Rust + Tauri v2. Vanilla, Fabric, Forge y NeoForge, .mrpack, controles estilo Minecraft y arranque en menos de 1 segundo."
+      content="Binario nativo de 4.11 MiB en Rust + Tauri v2 sin anuncios ni telemetría. Vanilla, Fabric, Forge y NeoForge, Modrinth integrado, .mrpack y arranque en menos de 1 segundo."
     />
     <meta
       property="og:image"
@@ -39,7 +40,7 @@
     />
     <meta
       name="twitter:description"
-      content="Launcher ligero en Rust + Tauri v2 para Vanilla, Fabric, Forge y NeoForge. Sin trackers, código abierto MIT."
+      content="Launcher ligero de 4.11 MiB en Rust + Tauri v2 para Vanilla, Fabric, Forge y NeoForge. Sin anuncios ni telemetría, código abierto MIT."
     />
     <meta
       name="twitter:image"
@@ -130,7 +131,7 @@
           </a>
           <a
             data-download-cta
-            href="https://github.com/HugoSabater/Vexel-Launcher/releases/download/v1.1.0/Vexel.Launcher_1.1.0_x64-setup.exe"
+            href="https://github.com/HugoSabater/Vexel-Launcher/releases/download/v1.1.1/Vexel.Launcher_1.1.1_x64-setup.exe"
             class="cta-emerald inline-flex h-9 items-center rounded-lg px-4 text-xs font-semibold transition-all"
           >
             Descargar
@@ -140,35 +141,34 @@
     </header>
 
     <main>
-      <!-- 2. Hero centrado -->
+      <!-- 2. Hero centrado con captura real LCP -->
       <section class="hero-glow relative overflow-hidden pt-16 pb-20 sm:pt-24 sm:pb-28">
         <div class="mx-auto max-w-6xl px-5 sm:px-6 text-center">
           <div
             class="inline-flex items-center gap-2 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-1 font-mono text-xs text-emerald-300"
           >
             <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-            <span data-release-version>v1.1.0</span>
+            <span data-release-version>v1.1.1</span>
             <span class="text-slate-500">·</span>
             <span>Windows 10/11 (x64)</span>
             <span class="text-slate-500">·</span>
-            <span>4.02 MiB</span>
+            <span>4.11 MiB</span>
           </div>
 
           <h1
             class="mx-auto mt-6 max-w-4xl text-4xl font-bold tracking-tight text-[#F8FAFC] sm:text-5xl lg:text-6xl lg:leading-[1.08]"
           >
             Minecraft a velocidad nativa.
-            <span class="block text-emerald-400">Sin el peso de siempre.</span>
+            <span class="block text-emerald-400">Sin anuncios, telemetría ni peso extra.</span>
           </h1>
 
           <p
             class="mx-auto mt-6 max-w-2xl text-base leading-relaxed text-[#94A3B8] sm:text-lg"
           >
-            Construido con <strong class="font-medium text-slate-200">Rust + Tauri v2</strong>
-            para arrancar en menos de un segundo. Compatible con
-            <strong class="font-medium text-slate-200">Vanilla, Fabric, Forge y NeoForge</strong>,
-            modpacks <code class="font-mono text-sm text-emerald-300">.mrpack</code> y
-            optimización real pensada para portátiles con iGPU y equipos de sobremesa.
+            Un binario nativo de <strong class="font-medium text-slate-200">4.11 MiB en Rust + Tauri v2</strong>,
+            sin rastreadores ni cuentas forzadas. Los 4 loaders operativos
+            (<strong class="font-medium text-slate-200">Vanilla, Fabric, Forge y NeoForge</strong>)
+            y rendimiento preafinado de serie para portátiles con iGPU y equipos de sobremesa.
           </p>
 
           <div
@@ -176,7 +176,7 @@
           >
             <a
               data-download-cta
-              href="https://github.com/HugoSabater/Vexel-Launcher/releases/download/v1.1.0/Vexel.Launcher_1.1.0_x64-setup.exe"
+              href="https://github.com/HugoSabater/Vexel-Launcher/releases/download/v1.1.1/Vexel.Launcher_1.1.1_x64-setup.exe"
               class="cta-emerald inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl px-7 text-sm font-semibold transition-all sm:w-auto"
             >
               <svg
@@ -208,10 +208,10 @@
           </div>
 
           <p class="mt-4 font-mono text-xs text-slate-400">
-            Instalador de 4.02 MiB · Sin permisos de administrador · Licencia MIT
+            Instalador de 4.11 MiB · Cero anuncios ni telemetría · Sin permisos de administrador · MIT
           </p>
 
-          <!-- Showcase protagonista -->
+          <!-- Showcase protagonista LCP -->
           <div class="mx-auto mt-14 max-w-5xl">
             <div class="screenshot-frame overflow-hidden rounded-2xl p-1.5 sm:p-2">
               <picture>
@@ -221,9 +221,9 @@
                 />
                 <img
                   src="/Vexel-Launcher/screenshots/hero-home.png"
-                  alt="Pantalla principal de Vexel Launcher mostrando instancias aisladas, mundos recientes, mods activos y visor 3D de skin"
-                  width="1024"
-                  height="576"
+                  alt="Pantalla de inicio real de Vexel Launcher v1.1.1 mostrando instancias aisladas en Vanilla, Forge, Fabric y NeoForge, conexión directa a servidor, 83 mods activos y visor 3D de skin"
+                  width="1920"
+                  height="1080"
                   fetchpriority="high"
                   class="block w-full rounded-xl object-cover"
                 />
@@ -240,7 +240,7 @@
         >
           <div class="forge-card rounded-xl px-5 py-4 text-center">
             <div class="font-mono text-2xl font-bold text-emerald-400 sm:text-3xl">
-              4.02 MiB
+              4.11 MiB
             </div>
             <div class="mt-1 text-xs text-[#94A3B8]">Instalador completo</div>
           </div>
@@ -262,47 +262,47 @@
           </div>
           <div class="forge-card rounded-xl px-5 py-4 text-center">
             <div class="font-mono text-2xl font-bold text-white sm:text-3xl">
-              70 Tests
+              73 Tests
             </div>
             <div class="mt-1 text-xs text-[#94A3B8]">Rust + 0 warnings</div>
           </div>
         </div>
       </section>
 
-      <!-- 4. Bloques alternados con capturas reales -->
+      <!-- 4. Tres bloques alternados con capturas reales -->
       <section id="caracteristicas" class="py-20 sm:py-28">
         <div class="mx-auto max-w-6xl space-y-24 px-5 sm:px-6">
-          <!-- Bloque 1: Mods, Shaders y .mrpack -->
+          <!-- Bloque 1: Modrinth integrado y Packs de FPS por versión -->
           <div class="grid items-center gap-10 lg:grid-cols-12">
             <div class="space-y-4 lg:col-span-5">
               <span
                 class="inline-block rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 font-mono text-[11px] text-emerald-300"
               >
-                MODRINTH + .MRPACK
+                MODRINTH + PACKS DE FPS
               </span>
               <h2 class="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                Mods, Shaders y <code class="font-mono text-emerald-400">.mrpack</code> en un clic
+                Modrinth integrado y Packs de FPS por versión
               </h2>
               <p class="text-sm leading-relaxed text-[#94A3B8] sm:text-base">
-                Explora e instala desde Modrinth sin salir del launcher. Vexel
-                elige automáticamente el <strong class="text-slate-200">Pack de FPS exacto</strong>
-                para tu loader y versión (Sodium, Embeddium, Lithium, ScalableLux),
-                importa o exporta modpacks <code class="font-mono text-slate-200">.mrpack</code>
-                verificados con SHA-512 y detecta resource packs dañados antes de
-                entrar al juego.
+                Explora e instala mods, resource packs y shaders desde Modrinth
+                sin salir del launcher. Vexel resuelve automáticamente el
+                <strong class="text-slate-200">Pack de FPS exacto</strong> para
+                tu loader y versión (Sodium, Embeddium, Lithium, ScalableLux,
+                ModernFix) e incluye integración directa con
+                <strong class="text-slate-200">Distant Horizons</strong>.
               </p>
               <ul class="space-y-2 pt-1 text-sm text-slate-300">
                 <li class="flex items-center gap-2">
-                  <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-                  Resolución automática de dependencias y conflictos
+                  <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"></span>
+                  Stacks de optimización dinámicos verificados por versión y loader
                 </li>
                 <li class="flex items-center gap-2">
-                  <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-                  Lectura nativa de <code class="font-mono text-xs text-slate-300">fabric.mod.json</code>, <code class="font-mono text-xs text-slate-300">neoforge.mods.toml</code> y <code class="font-mono text-xs text-slate-300">mods.toml</code>
+                  <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"></span>
+                  Tarjeta dedicada a <strong class="font-medium text-slate-200">Distant Horizons</strong> con hilos equilibrados
                 </li>
                 <li class="flex items-center gap-2">
-                  <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-                  Exportación limpia excluyendo mundos y registros privados
+                  <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"></span>
+                  Chip <code class="font-mono text-xs text-emerald-300">De tus otras instancias</code> para instalar favoritos en 1 clic
                 </li>
               </ul>
             </div>
@@ -315,9 +315,9 @@
                   />
                   <img
                     src="/Vexel-Launcher/screenshots/mods-packs.png"
-                    alt="Gestor integrado de Modrinth en Vexel Launcher con Pack de FPS, C2ME, Distant Horizons y catálogo de mods"
-                    width="1024"
-                    height="811"
+                    alt="Pestaña Recomendados en Vexel Launcher v1.1.1 con Pack de FPS instalado, tarjeta Distant Horizons, chip De tus otras instancias y catálogo de Modrinth"
+                    width="1920"
+                    height="1080"
                     loading="lazy"
                     class="block w-full rounded-xl object-cover"
                   />
@@ -326,20 +326,20 @@
             </div>
           </div>
 
-          <!-- Bloque 2: Controles centralizados -->
+          <!-- Bloque 2: Dependencias claras y sincronización entre instancias -->
           <div class="grid items-center gap-10 lg:grid-cols-12">
             <div class="order-2 lg:order-1 lg:col-span-7">
               <div class="screenshot-frame overflow-hidden rounded-2xl p-1.5">
                 <picture>
                   <source
-                    srcset="/Vexel-Launcher/screenshots/controls-minecraft.webp"
+                    srcset="/Vexel-Launcher/screenshots/mods-deps.webp"
                     type="image/webp"
                   />
                   <img
-                    src="/Vexel-Launcher/screenshots/controls-minecraft.png"
-                    alt="Centralizador de controles de Vexel Launcher con deslizadores estilo Minecraft al 1% para los 10 canales de audio"
-                    width="1024"
-                    height="811"
+                    src="/Vexel-Launcher/screenshots/mods-deps.png"
+                    alt="Pestaña Instalados en Vexel Launcher v1.1.1 mostrando badges Requerido por, botón Traer de otra instancia y descripciones seleccionables"
+                    width="1920"
+                    height="1080"
                     loading="lazy"
                     class="block w-full rounded-xl object-cover"
                   />
@@ -350,63 +350,65 @@
               <span
                 class="inline-block rounded-md border border-sky-400/25 bg-sky-400/10 px-2.5 py-1 font-mono text-[11px] text-sky-300"
               >
-                CENTRALIZADOR MINECRAFT-NATIVE
+                DEPENDENCIAS + SINCRONIZACIÓN
               </span>
               <h2 class="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                Tus controles de Minecraft, centralizados
+                Dependencias claras y sincronización entre instancias
               </h2>
               <p class="text-sm leading-relaxed text-[#94A3B8] sm:text-base">
-                Deja de reconfigurar el volumen, la sensibilidad y tus teclas cada
-                vez que creas una instancia o importas un modpack. Importa tus
-                preferencias desde una instancia existente y aplícalas de forma
-                quirúrgica sin tocar jamás los gráficos ni los resource packs.
+                Gestiona modpacks grandes sin romper librerías a ciegas. El motor
+                Rust inspecciona <code class="font-mono text-xs text-slate-300">fabric.mod.json</code>,
+                <code class="font-mono text-xs text-slate-300">neoforge.mods.toml</code> y
+                <code class="font-mono text-xs text-slate-300">mods.toml</code> en local para
+                avisarte antes de desactivar una dependencia activa, y migra tu
+                contenido favorito entre versiones.
               </p>
               <ul class="space-y-2 pt-1 text-sm text-slate-300">
                 <li class="flex items-center gap-2">
-                  <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-                  Los 10 canales de audio y sliders con precisión de 1%
+                  <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"></span>
+                  Badges <code class="font-mono text-xs text-emerald-300">Requerido por:</code> con confirmación preventiva
                 </li>
                 <li class="flex items-center gap-2">
-                  <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-                  Asignación interactiva de teclas y ratón con aviso de conflictos
+                  <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"></span>
+                  Botón <strong class="font-medium text-slate-200">Traer de otra instancia</strong> con lookup batch SHA-1 en Modrinth
                 </li>
                 <li class="flex items-center gap-2">
-                  <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-                  Aplicación automática en nuevas instancias y modpacks
+                  <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"></span>
+                  Vista de detalle sanitizada y textos, versiones e IDs seleccionables
                 </li>
               </ul>
             </div>
           </div>
 
-          <!-- Bloque 3: Rendimiento real para portátiles e iGPU -->
-          <div id="rendimiento" class="grid items-center gap-10 lg:grid-cols-12">
+          <!-- Bloque 3: Multi-loader, conexión directa y .mrpack -->
+          <div class="grid items-center gap-10 lg:grid-cols-12">
             <div class="space-y-4 lg:col-span-5">
               <span
                 class="inline-block rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 font-mono text-[11px] text-emerald-300"
               >
-                JAVA + WORLDGEN + iGPU
+                MULTI-LOADER + QUICKPLAY + .MRPACK
               </span>
               <h2 class="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                Rendimiento real para portátiles e iGPU
+                Multi-loader, conexión directa y <code class="font-mono text-emerald-400">.mrpack</code>
               </h2>
               <p class="text-sm leading-relaxed text-[#94A3B8] sm:text-base">
-                Vexel detecta tu RAM y núcleos reales, gestiona Java 8, 17 y 21 de
-                forma aislada (Eclipse Adoptium), aplica Generational ZGC o Aikar
-                G1GC y equilibra los hilos de C2ME, Sodium y Distant Horizons para
-                eliminar tirones sin ahogar el procesador.
+                Cada instancia vive aislada con su versión, resolución de ventana
+                y loader propio (<strong class="text-slate-200">Vanilla, Fabric, Forge o NeoForge</strong>).
+                Conéctate directamente a tu servidor al pulsar <em>Jugar</em> o
+                empaqueta tu instancia en un archivo estándar listo para compartir.
               </p>
               <ul class="space-y-2 pt-1 text-sm text-slate-300">
                 <li class="flex items-center gap-2">
-                  <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-                  Telemetría de RAM en vivo separando sistema y juego
+                  <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"></span>
+                  Desde versiones clásicas hasta las últimas releases y snapshots
                 </li>
                 <li class="flex items-center gap-2">
-                  <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-                  Preferencia automática de GPU de alto rendimiento en Windows
+                  <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"></span>
+                  QuickPlay con soporte nativo de registros DNS SRV (dominios sin puerto)
                 </li>
                 <li class="flex items-center gap-2">
-                  <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-                  Re-optimización en un clic con copia de seguridad automática
+                  <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"></span>
+                  Exportación <code class="font-mono text-xs text-slate-300">.mrpack</code> limpia (incluye <code class="font-mono text-xs text-slate-300">config/</code> opcional, sin mundos ni logs)
                 </li>
               </ul>
             </div>
@@ -414,14 +416,14 @@
               <div class="screenshot-frame overflow-hidden rounded-2xl p-1.5">
                 <picture>
                   <source
-                    srcset="/Vexel-Launcher/screenshots/performance-ram.webp"
+                    srcset="/Vexel-Launcher/screenshots/instance-mrpack.webp"
                     type="image/webp"
                   />
                   <img
-                    src="/Vexel-Launcher/screenshots/performance-ram.png"
-                    alt="Panel de Rendimiento de Vexel Launcher mostrando perfiles de hardware, barra de RAM en vivo y gestión de Java"
-                    width="1024"
-                    height="811"
+                    src="/Vexel-Launcher/screenshots/instance-mrpack.png"
+                    alt="Panel de ajustes de instancia en Vexel Launcher v1.1.1 con selector multi-loader, conexión directa a servidor y exportación limpia .mrpack"
+                    width="1920"
+                    height="1080"
                     loading="lazy"
                     class="block w-full rounded-xl object-cover"
                   />
@@ -432,7 +434,270 @@
         </div>
       </section>
 
-      <!-- 5. Sección de Transparencia y Seguridad -->
+      <!-- 5. Bento Grid de 4 tarjetas (Pilares técnicos de v1.1.1) -->
+      <section
+        id="rendimiento"
+        class="border-t border-white/[0.06] bg-[#07090D] py-20 sm:py-24"
+      >
+        <div class="mx-auto max-w-6xl px-5 sm:px-6">
+          <div class="mx-auto max-w-2xl text-center">
+            <span
+              class="inline-block rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 font-mono text-[11px] text-emerald-300"
+            >
+              INGENIERÍA BAJO EL CAPÓ · V1.1.1
+            </span>
+            <h2 class="mt-3 text-2xl font-bold tracking-tight text-white sm:text-3xl">
+              Cuidado hasta en lo que otros launchers ignoran
+            </h2>
+            <p class="mt-3 text-sm text-[#94A3B8] sm:text-base">
+              Controles portables sin romper gráficos, perfiles de hilos para
+              portátiles, validación preventiva de packs y herramientas listas
+              para servidores.
+            </p>
+          </div>
+
+          <div class="mt-12 grid gap-5 md:grid-cols-12">
+            <!-- Bento 1: Controles y 10 canales de audio al 1 % -->
+            <article
+              class="forge-card flex flex-col justify-between rounded-2xl p-6 sm:p-7 md:col-span-7"
+            >
+              <div class="space-y-3.5">
+                <div class="flex items-center justify-between gap-3">
+                  <div
+                    class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-sky-400/25 bg-sky-400/10 text-sky-300"
+                  >
+                    <svg
+                      width="20"
+                      height="20"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <line x1="4" y1="21" x2="4" y2="14" />
+                      <line x1="4" y1="10" x2="4" y2="3" />
+                      <line x1="12" y1="21" x2="12" y2="12" />
+                      <line x1="12" y1="8" x2="12" y2="3" />
+                      <line x1="20" y1="21" x2="20" y2="16" />
+                      <line x1="20" y1="12" x2="20" y2="3" />
+                      <line x1="1" y1="14" x2="7" y2="14" />
+                      <line x1="9" y1="8" x2="15" y2="8" />
+                      <line x1="17" y1="16" x2="23" y2="16" />
+                    </svg>
+                  </div>
+                  <span
+                    class="rounded-md border border-white/[0.08] bg-[#07090D] px-2.5 py-1 font-mono text-[11px] text-sky-300"
+                  >
+                    MINECRAFT-NATIVE
+                  </span>
+                </div>
+
+                <h3 class="text-lg font-semibold text-white">
+                  Controles y 10 canales de audio al 1 %
+                </h3>
+                <p class="text-sm leading-relaxed text-[#94A3B8]">
+                  Configura una sola vez tus teclas, sensibilidad, FOV y los
+                  <strong class="text-slate-200">10 canales de sonido</strong> con
+                  sliders de precisión al <strong class="text-slate-200">1 %</strong>
+                  (y edición numérica al doble clic). Vexel inyecta tu plantilla
+                  mediante <em>merge</em> quirúrgico en nuevas instancias y
+                  modpacks sin tocar jamás tus gráficos ni resource packs.
+                </p>
+              </div>
+
+              <div class="mt-6 flex flex-wrap gap-2">
+                <span class="rounded-lg border border-white/[0.06] bg-[#07090D] px-2.5 py-1 font-mono text-[11px] text-slate-300">
+                  10 canales de audio
+                </span>
+                <span class="rounded-lg border border-white/[0.06] bg-[#07090D] px-2.5 py-1 font-mono text-[11px] text-slate-300">
+                  Precisión 1 %
+                </span>
+                <span class="rounded-lg border border-white/[0.06] bg-[#07090D] px-2.5 py-1 font-mono text-[11px] text-slate-300">
+                  Detector de conflictos
+                </span>
+                <span class="rounded-lg border border-white/[0.06] bg-[#07090D] px-2.5 py-1 font-mono text-[11px] text-emerald-300">
+                  Respaldo .bak automático
+                </span>
+              </div>
+            </article>
+
+            <!-- Bento 2: Rendimiento afinado para portátiles e iGPU -->
+            <article
+              class="forge-card flex flex-col justify-between rounded-2xl p-6 sm:p-7 md:col-span-5"
+            >
+              <div class="space-y-3.5">
+                <div class="flex items-center justify-between gap-3">
+                  <div
+                    class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-500/25 bg-emerald-500/10 text-emerald-400"
+                  >
+                    <svg
+                      width="20"
+                      height="20"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <rect x="4" y="4" width="16" height="16" rx="2" />
+                      <rect x="9" y="9" width="6" height="6" />
+                      <line x1="9" y1="1" x2="9" y2="4" />
+                      <line x1="15" y1="1" x2="15" y2="4" />
+                      <line x1="9" y1="20" x2="9" y2="23" />
+                      <line x1="15" y1="20" x2="15" y2="23" />
+                      <line x1="20" y1="9" x2="23" y2="9" />
+                      <line x1="20" y1="14" x2="23" y2="14" />
+                      <line x1="1" y1="9" x2="4" y2="9" />
+                      <line x1="1" y1="14" x2="4" y2="14" />
+                    </svg>
+                  </div>
+                  <span
+                    class="rounded-md border border-white/[0.08] bg-[#07090D] px-2.5 py-1 font-mono text-[11px] text-emerald-300"
+                  >
+                    JVM + WORLDGEN
+                  </span>
+                </div>
+
+                <h3 class="text-lg font-semibold text-white">
+                  Rendimiento afinado para portátiles e iGPU
+                </h3>
+                <p class="text-sm leading-relaxed text-[#94A3B8]">
+                  Gestiona <strong class="text-slate-200">Java 8, 17 y 21</strong>
+                  aislados (Adoptium), selecciona <strong class="text-slate-200">Generational ZGC</strong>
+                  o Aikar G1GC, registra preferencia de GPU dedicada en Windows y
+                  equilibra los hilos de C2ME, Sodium y Distant Horizons para
+                  evitar tirones térmicos.
+                </p>
+              </div>
+
+              <div class="mt-6 flex flex-wrap gap-2">
+                <span class="rounded-lg border border-white/[0.06] bg-[#07090D] px-2.5 py-1 font-mono text-[11px] text-emerald-300">
+                  Gen ZGC / Aikar G1GC
+                </span>
+                <span class="rounded-lg border border-white/[0.06] bg-[#07090D] px-2.5 py-1 font-mono text-[11px] text-slate-300">
+                  RAM en vivo
+                </span>
+              </div>
+            </article>
+
+            <!-- Bento 3: Escáner inteligente de Resource Packs -->
+            <article
+              class="forge-card flex flex-col justify-between rounded-2xl p-6 sm:p-7 md:col-span-5"
+            >
+              <div class="space-y-3.5">
+                <div class="flex items-center justify-between gap-3">
+                  <div
+                    class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-500/25 bg-emerald-500/10 text-emerald-400"
+                  >
+                    <svg
+                      width="20"
+                      height="20"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                      <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                      <line x1="12" y1="22.08" x2="12" y2="12" />
+                    </svg>
+                  </div>
+                  <span
+                    class="rounded-md border border-white/[0.08] bg-[#07090D] px-2.5 py-1 font-mono text-[11px] text-emerald-300"
+                  >
+                    PACK.MCMETA
+                  </span>
+                </div>
+
+                <h3 class="text-lg font-semibold text-white">
+                  Escáner inteligente de Resource Packs
+                </h3>
+                <p class="text-sm leading-relaxed text-[#94A3B8]">
+                  Limpia códigos de formato <code class="font-mono text-xs text-slate-300">§x</code>,
+                  detecta packs que requieren OptiFine
+                  (<code class="font-mono text-xs text-slate-300">lightmap</code>,
+                  <code class="font-mono text-xs text-slate-300">cem</code>,
+                  <code class="font-mono text-xs text-slate-300">ctm</code>,
+                  <code class="font-mono text-xs text-slate-300">sky</code>),
+                  valida el rango <code class="font-mono text-xs text-slate-300">pack_format</code>
+                  y adapta packs desactualizados a tu versión en un clic.
+                </p>
+              </div>
+
+              <div class="mt-6 flex flex-wrap gap-2">
+                <span class="rounded-lg border border-white/[0.06] bg-[#07090D] px-2.5 py-1 font-mono text-[11px] text-slate-300">
+                  Aviso OptiFine
+                </span>
+                <span class="rounded-lg border border-white/[0.06] bg-[#07090D] px-2.5 py-1 font-mono text-[11px] text-emerald-300">
+                  Adaptar formato + .bak
+                </span>
+              </div>
+            </article>
+
+            <!-- Bento 4: Comando /skin en 1 clic para servidores -->
+            <article
+              class="forge-card flex flex-col justify-between rounded-2xl p-6 sm:p-7 md:col-span-7"
+            >
+              <div class="space-y-3.5">
+                <div class="flex items-center justify-between gap-3">
+                  <div
+                    class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-sky-400/25 bg-sky-400/10 text-sky-300"
+                  >
+                    <svg
+                      width="20"
+                      height="20"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <polyline points="4 17 10 11 4 5" />
+                      <line x1="12" y1="19" x2="20" y2="19" />
+                    </svg>
+                  </div>
+                  <span
+                    class="rounded-md border border-white/[0.08] bg-[#07090D] px-2.5 py-1 font-mono text-[11px] text-sky-300"
+                  >
+                    SKINSRESTORER + OFFLINE V4
+                  </span>
+                </div>
+
+                <h3 class="text-lg font-semibold text-white">
+                  Comando <code class="font-mono text-emerald-400">/skin</code> en 1 clic para servidores
+                </h3>
+                <p class="text-sm leading-relaxed text-[#94A3B8]">
+                  Además de sincronizar tu skin PNG local en un jugador
+                  (formato <code class="font-mono text-xs text-slate-300">v4</code> oculto y compatible hasta MC <code class="font-mono text-xs text-slate-300">1.21.11+</code>),
+                  Vexel genera una textura firmada vía MineSkin con caché SHA-1 y
+                  copia al portapapeles el comando exacto para servidores multijugador con
+                  <strong class="text-slate-200">SkinsRestorer</strong>.
+                </p>
+              </div>
+
+              <div class="mt-6">
+                <code
+                  class="block truncate rounded-lg border border-white/[0.06] bg-[#07090D] px-3 py-2 font-mono text-xs text-emerald-300"
+                >
+                  /skin url "https://textures.minecraft.net/texture/..."
+                </code>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. Sección de Transparencia y Seguridad -->
       <section
         id="transparencia"
         class="border-t border-white/[0.06] bg-[#0D1118]/50 py-20 sm:py-24"
@@ -473,7 +738,7 @@
                   100% Código Abierto (MIT)
                 </h3>
                 <p class="text-sm leading-relaxed text-[#94A3B8]">
-                  Todo el motor Rust, los 70 tests unitarios y la interfaz React
+                  Todo el motor Rust, los 73 tests unitarios y la interfaz React
                   son públicos en GitHub. Cero anuncios, cero cuentas obligatorias
                   y cero permisos de administrador al instalar.
                 </p>
@@ -508,18 +773,18 @@
                   </svg>
                 </div>
                 <h3 class="text-base font-semibold text-white">
-                  Verificación SHA-256 (<span class="font-mono text-emerald-400">v1.1.0</span>)
+                  Verificación SHA-256 (<span class="font-mono text-emerald-400">v1.1.1</span>)
                 </h3>
                 <p class="text-sm leading-relaxed text-[#94A3B8]">
                   Comprueba la integridad exacta de
-                  <code class="font-mono text-xs text-slate-300">Vexel Launcher_1.1.0_x64-setup.exe</code>
+                  <code class="font-mono text-xs text-slate-300">Vexel Launcher_1.1.1_x64-setup.exe</code>
                   con PowerShell (<code class="font-mono text-xs text-slate-300">Get-FileHash</code>):
                 </p>
                 <div
                   id="sha256-value"
                   class="break-all rounded-lg border border-white/[0.06] bg-[#07090D] p-2.5 font-mono text-[11px] text-emerald-300"
                 >
-                  3DF12E751D5C63A4E4C61EE6179D3485DD3DF862B08E3DDD56F1923EFD6AE240
+                  a177f66e2eade8db3feac80af31af9a934cb06e0271b70d332f83c5bab9cc94d
                 </div>
               </div>
               <button
@@ -527,7 +792,7 @@
                 type="button"
                 class="mt-4 inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-white/[0.1] bg-[#0D1118] px-3 text-xs font-medium text-slate-200 transition-colors hover:border-emerald-500/40 hover:text-white"
               >
-                <span id="copy-sha256-label">Copiar SHA-256</span>
+                <span id="copy-sha256-label" aria-live="polite">Copiar SHA-256</span>
               </button>
             </div>
 
@@ -576,7 +841,7 @@
       </section>
     </main>
 
-    <!-- 6. Footer limpio -->
+    <!-- 7. Footer limpio -->
     <footer class="border-t border-white/[0.06] bg-[#07090D] py-10">
       <div
         class="mx-auto flex max-w-6xl flex-col items-center justify-between gap-6 px-5 sm:px-6 md:flex-row"
